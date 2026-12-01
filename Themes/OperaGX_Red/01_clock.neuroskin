@@ -1,0 +1,16 @@
+Title=GX // CHRONO HUD
+Type=CLOCK
+Style=CYBER
+FontName=Consolas
+PosX=1573
+PosY=62
+Width=340
+Height=120
+CornerRadius=10
+BgColor=DC0B0811
+BorderColor=FFFF1E42
+AccentColor=FFFF1E42
+SecondaryColor=FF00F5D4
+TextColor=FFFFFFFF
+MutedColor=FFB68D9A
+

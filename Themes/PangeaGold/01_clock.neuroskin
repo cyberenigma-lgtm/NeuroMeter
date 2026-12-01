@@ -1,0 +1,16 @@
+Title=CRONÓGRAFO PANGEA
+Type=CLOCK
+Style=GOLD
+FontName=Segoe UI
+PosX=36
+PosY=714
+Width=335
+Height=126
+CornerRadius=14
+BgColor=DC071E14
+BorderColor=FFD4AF37
+AccentColor=FFFFD700
+SecondaryColor=FF34D399
+TextColor=FFFFF8DC
+MutedColor=FF88B8A2
+

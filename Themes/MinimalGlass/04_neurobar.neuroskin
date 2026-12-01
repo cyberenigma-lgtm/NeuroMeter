@@ -1,0 +1,16 @@
+Title=NEUROBAR GLASS
+Type=NEUROBAR
+FontName=Segoe UI
+BgColor=D80D1520
+BorderColor=55FFFFFF
+AccentColor=FF38F9D7
+ActiveWindowColor=FF38F9D7
+SecondaryColor=FF66A6FF
+TextColor=FFFFFFFF
+MutedColor=FFA8BDD4
+
+Style=GLASS
+Height=36
+CornerRadius=0
+Locked=1
+TextureMode=0

@@ -1,0 +1,16 @@
+Title=ARC // CHRONO MATRIX
+Type=CLOCK
+Style=GLASS
+FontName=Consolas
+PosX=40
+PosY=52
+Width=345
+Height=120
+CornerRadius=16
+BgColor=CC041222
+BorderColor=FF00D4FF
+AccentColor=FF00D4FF
+SecondaryColor=FFFF9E00
+TextColor=FFE8FAFF
+MutedColor=FF78B4D6
+

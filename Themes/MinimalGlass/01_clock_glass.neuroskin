@@ -1,0 +1,18 @@
+Title=HORA DEL SISTEMA
+Type=CLOCK
+FontName=Segoe UI
+BgColor=B0101824
+BorderColor=55FFFFFF
+AccentColor=FF38F9D7
+SecondaryColor=FF66A6FF
+TextColor=FFFFFFFF
+MutedColor=FFA8BDD4
+
+Style=GLASS
+PosX=1582
+PosY=64
+Width=330
+Height=126
+CornerRadius=20
+Locked=0
+TextureMode=0

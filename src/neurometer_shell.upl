@@ -1,0 +1,1511 @@
+modulo neurometer_shell;
+
+incrustar "c" {
+#ifndef UNICODE
+#define UNICODE
+#endif
+#include <windows.h>
+#include <mmsystem.h>
+#include <shellapi.h>
+#include <shlobj.h>
+#include <dwmapi.h>
+#include <tlhelp32.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+#include <stdint.h>
+#include <math.h>
+
+/* =========================================================================
+   1. NATIVE PROCEDURAL .ICO (16/32/48 ARGB) & .CUR GENERATOR (PURE C99)
+   ========================================================================= */
+#pragma pack(push, 1)
+typedef struct {
+    uint16_t idReserved;
+    uint16_t idType;      /* 1 = ICO, 2 = CUR */
+    uint16_t idCount;
+} ICONDIR_HDR;
+
+typedef struct {
+    uint8_t  bWidth;
+    uint8_t  bHeight;
+    uint8_t  bColorCount;
+    uint8_t  bReserved;
+    uint16_t wPlanesOrHotX;
+    uint16_t wBitCountOrHotY;
+    uint32_t dwBytesInRes;
+    uint32_t dwImageOffset;
+} ICONDIRENTRY_HDR;
+#pragma pack(pop)
+
+enum {
+    NM_ICON_AMP      = 0,
+    NM_ICON_FOLDER   = 1,
+    NM_ICON_TERM     = 2,
+    NM_ICON_CPU      = 3,
+    NM_ICON_SETTINGS = 4,
+    NM_ICON_CORE     = 5,
+    NM_ICON_GAMES    = 6,
+    NM_ICON_DISCORD  = 7
+};
+
+static void nm_put_px(uint32_t *buf, int sz, int x, int y, uint32_t argb) {
+    if (x < 0 || y < 0 || x >= sz || y >= sz) return;
+    /* BMP inside ICO is bottom-up: row 0 is bottom */
+    int by = (sz - 1) - y;
+    buf[by * sz + x] = argb;
+}
+
+static void nm_draw_line_px(uint32_t *buf, int sz, int x0, int y0, int x1, int y1, uint32_t col) {
+    int dx = abs(x1 - x0), sx = x0 < x1 ? 1 : -1;
+    int dy = -abs(y1 - y0), sy = y0 < y1 ? 1 : -1;
+    int err = dx + dy;
+    for (;;) {
+        nm_put_px(buf, sz, x0, y0, col);
+        if (x0 == x1 && y0 == y1) break;
+        int e2 = 2 * err;
+        if (e2 >= dy) { err += dy; x0 += sx; }
+        if (e2 <= dx) { err += dx; y0 += sy; }
+    }
+}
+
+static void nm_render_wireframe_glyph(uint32_t *px, int sz, int kind, uint32_t fg, uint32_t bgGlow) {
+    memset(px, 0, (size_t)(sz * sz * 4));
+    int pad = sz / 8;
+    if (pad < 2) pad = 2;
+
+    /* Subtle dark translucent plate + neon wireframe border */
+    for (int y = pad; y < sz - pad; y++) {
+        for (int x = pad; x < sz - pad; x++) {
+            nm_put_px(px, sz, x, y, bgGlow);
+        }
+    }
+    nm_draw_line_px(px, sz, pad, pad, sz - 1 - pad, pad, fg);
+    nm_draw_line_px(px, sz, sz - 1 - pad, pad, sz - 1 - pad, sz - 1 - pad, fg);
+    nm_draw_line_px(px, sz, sz - 1 - pad, sz - 1 - pad, pad, sz - 1 - pad, fg);
+    nm_draw_line_px(px, sz, pad, sz - 1 - pad, pad, pad, fg);
+
+    int c = sz / 2;
+    int r = sz / 4;
+    if (kind == NM_ICON_AMP) {
+        /* Lightning / Audio bolt */
+        nm_draw_line_px(px, sz, c + r / 2, pad + 3, c - r / 2, c, fg);
+        nm_draw_line_px(px, sz, c - r / 2, c, c + r / 2, c, fg);
+        nm_draw_line_px(px, sz, c + r / 2, c, c - r / 2, sz - pad - 3, fg);
+    } else if (kind == NM_ICON_FOLDER) {
+        /* Folder tab + box */
+        int l = pad + 3, rt = sz - pad - 4, tp = c - r / 2, bt = sz - pad - 4;
+        nm_draw_line_px(px, sz, l, tp, c - 2, tp, fg);
+        nm_draw_line_px(px, sz, c - 2, tp, c + 1, tp + 2, fg);
+        nm_draw_line_px(px, sz, c + 1, tp + 2, rt, tp + 2, fg);
+        nm_draw_line_px(px, sz, l, tp, l, bt, fg);
+        nm_draw_line_px(px, sz, rt, tp + 2, rt, bt, fg);
+        nm_draw_line_px(px, sz, l, bt, rt, bt, fg);
+    } else if (kind == NM_ICON_TERM) {
+        /* >_ prompt */
+        nm_draw_line_px(px, sz, pad + 4, c - r / 2, c - 1, c, fg);
+        nm_draw_line_px(px, sz, c - 1, c, pad + 4, c + r / 2, fg);
+        nm_draw_line_px(px, sz, c + 1, c + r / 2, sz - pad - 4, c + r / 2, fg);
+    } else if (kind == NM_ICON_CPU) {
+        /* Pulse waveform */
+        nm_draw_line_px(px, sz, pad + 3, c, c - r / 2, c, fg);
+        nm_draw_line_px(px, sz, c - r / 2, c, c - 2, pad + 4, fg);
+        nm_draw_line_px(px, sz, c - 2, pad + 4, c + 2, sz - pad - 4, fg);
+        nm_draw_line_px(px, sz, c + 2, sz - pad - 4, c + r / 2, c, fg);
+        nm_draw_line_px(px, sz, c + r / 2, c, sz - pad - 3, c, fg);
+    } else if (kind == NM_ICON_SETTINGS) {
+        /* Diamond / Gear core */
+        nm_draw_line_px(px, sz, c, pad + 3, sz - pad - 3, c, fg);
+        nm_draw_line_px(px, sz, sz - pad - 3, c, c, sz - pad - 3, fg);
+        nm_draw_line_px(px, sz, c, sz - pad - 3, pad + 3, c, fg);
+        nm_draw_line_px(px, sz, pad + 3, c, c, pad + 3, fg);
+    } else if (kind == NM_ICON_GAMES) {
+        /* Gamepad controller silhouette */
+        int tp = c - r / 2, bt = c + r;
+        nm_draw_line_px(px, sz, pad + 5, tp, sz - pad - 5, tp, fg);
+        nm_draw_line_px(px, sz, pad + 5, tp, pad + 3, bt, fg);
+        nm_draw_line_px(px, sz, sz - pad - 5, tp, sz - pad - 3, bt, fg);
+        nm_draw_line_px(px, sz, pad + 3, bt, c - 3, c + 2, fg);
+        nm_draw_line_px(px, sz, sz - pad - 3, bt, c + 3, c + 2, fg);
+        /* D-pad + buttons */
+        nm_draw_line_px(px, sz, pad + 6, c, pad + 10, c, fg);
+        nm_draw_line_px(px, sz, pad + 8, c - 2, pad + 8, c + 2, fg);
+        nm_put_px(px, sz, sz - pad - 8, c - 1, fg);
+        nm_put_px(px, sz, sz - pad - 6, c + 1, fg);
+    } else if (kind == NM_ICON_DISCORD) {
+        /* Chat / Headset visor + two glowing eyes */
+        int l = pad + 4, rt = sz - pad - 4, tp = c - r, bt = c + r;
+        nm_draw_line_px(px, sz, l + 2, tp, rt - 2, tp, fg);
+        nm_draw_line_px(px, sz, l, tp + 2, l, bt, fg);
+        nm_draw_line_px(px, sz, rt, tp + 2, rt, bt, fg);
+        nm_draw_line_px(px, sz, l, bt, c - 3, bt - 2, fg);
+        nm_draw_line_px(px, sz, rt, bt, c + 3, bt - 2, fg);
+        for (int dy = -1; dy <= 1; dy++) {
+            for (int dx = -1; dx <= 1; dx++) {
+                nm_put_px(px, sz, c - 4 + dx, c + dy, fg);
+                nm_put_px(px, sz, c + 4 + dx, c + dy, fg);
+            }
+        }
+    } else {
+        /* Neuro Core Crosshair */
+        nm_draw_line_px(px, sz, c, pad + 3, c, sz - pad - 3, fg);
+        nm_draw_line_px(px, sz, pad + 3, c, sz - pad - 3, c, fg);
+    }
+}
+
+static uint32_t nm_build_ico_dib(int sz, const uint32_t *argbPixels, uint8_t **outBlob) {
+    uint32_t xorBytes = (uint32_t)(sz * sz * 4);
+    uint32_t andRowBytes = (uint32_t)(((sz + 31) / 32) * 4);
+    uint32_t andBytes = andRowBytes * (uint32_t)sz;
+    uint32_t total = (uint32_t)sizeof(BITMAPINFOHEADER) + xorBytes + andBytes;
+
+    uint8_t *blob = (uint8_t*)calloc(1, total);
+    if (!blob) return 0;
+
+    BITMAPINFOHEADER bih;
+    memset(&bih, 0, sizeof(bih));
+    bih.biSize = sizeof(BITMAPINFOHEADER);
+    bih.biWidth = sz;
+    bih.biHeight = sz * 2; /* XOR + AND mask height per ICO spec */
+    bih.biPlanes = 1;
+    bih.biBitCount = 32;
+    bih.biCompression = BI_RGB;
+    bih.biSizeImage = xorBytes + andBytes;
+
+    memcpy(blob, &bih, sizeof(bih));
+    memcpy(blob + sizeof(bih), argbPixels, xorBytes);
+    *outBlob = blob;
+    return total;
+}
+
+int nm_write_multi_ico(const char *filePath, int glyphKind, uint32_t neonArgb) {
+    static const int SIZES[3] = { 16, 32, 48 };
+    uint8_t *blobs[3] = { NULL, NULL, NULL };
+    uint32_t lens[3] = { 0, 0, 0 };
+
+    for (int i = 0; i < 3; i++) {
+        int sz = SIZES[i];
+        uint32_t *px = (uint32_t*)malloc((size_t)(sz * sz * 4));
+        if (!px) continue;
+        nm_render_wireframe_glyph(px, sz, glyphKind, neonArgb, 0xCC09101Au);
+        lens[i] = nm_build_ico_dib(sz, px, &blobs[i]);
+        free(px);
+    }
+
+    FILE *f = fopen(filePath, "wb");
+    if (!f) {
+        for (int i = 0; i < 3; i++) free(blobs[i]);
+        return 0;
+    }
+
+    ICONDIR_HDR dir = { 0, 1, 3 };
+    fwrite(&dir, 1, sizeof(dir), f);
+
+    uint32_t offset = sizeof(ICONDIR_HDR) + 3 * sizeof(ICONDIRENTRY_HDR);
+    for (int i = 0; i < 3; i++) {
+        ICONDIRENTRY_HDR ent;
+        ent.bWidth = (uint8_t)SIZES[i];
+        ent.bHeight = (uint8_t)SIZES[i];
+        ent.bColorCount = 0;
+        ent.bReserved = 0;
+        ent.wPlanesOrHotX = 1;
+        ent.wBitCountOrHotY = 32;
+        ent.dwBytesInRes = lens[i];
+        ent.dwImageOffset = offset;
+        fwrite(&ent, 1, sizeof(ent), f);
+        offset += lens[i];
+    }
+    for (int i = 0; i < 3; i++) {
+        if (blobs[i] && lens[i]) fwrite(blobs[i], 1, lens[i], f);
+        free(blobs[i]);
+    }
+    fclose(f);
+    return 1;
+}
+
+int nm_write_cyber_cursor(const char *filePath, uint32_t neonArgb) {
+    int sz = 32;
+    uint32_t *px = (uint32_t*)calloc((size_t)(sz * sz), 4);
+    if (!px) return 0;
+
+    /* Crisp neon pointer arrow at hotspot (2, 2) */
+    for (int i = 0; i < 18; i++) {
+        nm_put_px(px, sz, 2, 2 + i, neonArgb);
+        nm_put_px(px, sz, 2 + i * 2 / 3, 2 + i, neonArgb);
+        for (int fill = 3; fill < 2 + i * 2 / 3; fill++) {
+            nm_put_px(px, sz, fill, 2 + i, 0xCC06101Cu);
+        }
+    }
+    nm_draw_line_px(px, sz, 2, 20, 14, 20, neonArgb);
+
+    uint8_t *blob = NULL;
+    uint32_t len = nm_build_ico_dib(sz, px, &blob);
+    free(px);
+    if (!blob) return 0;
+
+    FILE *f = fopen(filePath, "wb");
+    if (!f) { free(blob); return 0; }
+    ICONDIR_HDR dir = { 0, 2, 1 }; /* idType = 2 (.CUR) */
+    ICONDIRENTRY_HDR ent = { 32, 32, 0, 0, 2, 2, len, sizeof(ICONDIR_HDR) + sizeof(ICONDIRENTRY_HDR) };
+    fwrite(&dir, 1, sizeof(dir), f);
+    fwrite(&ent, 1, sizeof(ent), f);
+    fwrite(blob, 1, len, f);
+    fclose(f);
+    free(blob);
+    return 1;
+}
+
+void nm_generate_all_assets(const char *baseDir, uint32_t accentArgb) {
+    char dir1[540], dir2[560], p[600];
+    snprintf(dir1, sizeof(dir1), "%s\\assets", baseDir);
+    snprintf(dir2, sizeof(dir2), "%s\\assets\\icons", baseDir);
+    CreateDirectoryA(dir1, NULL);
+    CreateDirectoryA(dir2, NULL);
+
+    snprintf(p, sizeof(p), "%s\\neuroamp.ico", dir2);   nm_write_multi_ico(p, NM_ICON_AMP, accentArgb);
+    snprintf(p, sizeof(p), "%s\\explorer.ico", dir2);   nm_write_multi_ico(p, NM_ICON_FOLDER, accentArgb);
+    snprintf(p, sizeof(p), "%s\\terminal.ico", dir2);   nm_write_multi_ico(p, NM_ICON_TERM, accentArgb);
+    snprintf(p, sizeof(p), "%s\\taskmgr.ico", dir2);    nm_write_multi_ico(p, NM_ICON_CPU, accentArgb);
+    snprintf(p, sizeof(p), "%s\\settings.ico", dir2);   nm_write_multi_ico(p, NM_ICON_SETTINGS, accentArgb);
+    snprintf(p, sizeof(p), "%s\\neurometer.ico", dir2); nm_write_multi_ico(p, NM_ICON_CORE, accentArgb);
+    snprintf(p, sizeof(p), "%s\\games.ico", dir2);      nm_write_multi_ico(p, NM_ICON_GAMES, accentArgb);
+    snprintf(p, sizeof(p), "%s\\discord.ico", dir2);    nm_write_multi_ico(p, NM_ICON_DISCORD, 0xFF5865F2u);
+    snprintf(p, sizeof(p), "%s\\cyber_pointer.cur", dir2); nm_write_cyber_cursor(p, accentArgb);
+}
+
+/* =========================================================================
+   2. GLOBAL OS WINDOW GLASS, ACRYLIC, DARK-MODE & BORDER ENGINE (Win10/11)
+   ========================================================================= */
+#ifndef DWMWA_USE_IMMERSIVE_DARK_MODE
+#define DWMWA_USE_IMMERSIVE_DARK_MODE 20
+#endif
+#ifndef DWMWA_WINDOW_CORNER_PREFERENCE
+#define DWMWA_WINDOW_CORNER_PREFERENCE 33
+#endif
+#ifndef DWMWA_BORDER_COLOR
+#define DWMWA_BORDER_COLOR 34
+#endif
+#ifndef DWMWA_CAPTION_COLOR
+#define DWMWA_CAPTION_COLOR 35
+#endif
+#ifndef DWMWA_TEXT_COLOR
+#define DWMWA_TEXT_COLOR 36
+#endif
+#ifndef DWMWA_SYSTEMBACKDROP_TYPE
+#define DWMWA_SYSTEMBACKDROP_TYPE 38
+#endif
+
+typedef struct {
+    COLORREF borderCol;
+    COLORREF captionCol;
+    COLORREF textCol;
+    DWORD    cornerPref;
+    uint8_t  glassAlpha;
+    int      glassScope; /* 0 = Opaque, 1 = OS/Explorer/System windows, 2 = All non-fullscreen windows */
+    int      restoreDefault;
+} DwmStyleCtx;
+
+static COLORREF nm_argb_to_colorref(uint32_t argb) {
+    uint32_t r = (argb >> 16) & 0xFFu;
+    uint32_t g = (argb >> 8)  & 0xFFu;
+    uint32_t b = argb & 0xFFu;
+    return RGB(r, g, b);
+}
+
+static int nm_is_os_utility_class(const WCHAR *cls) {
+    static const WCHAR *OS_CLS[] = {
+        L"CabinetWClass", L"ExploreWClass", L"Notepad", L"TaskManagerWindow",
+        L"ConsoleWindowClass", L"#32770", L"RegEdit_RegEdit", L"mmcMainFrame", NULL
+    };
+    for (int i = 0; OS_CLS[i] != NULL; i++) {
+        if (_wcsicmp(cls, OS_CLS[i]) == 0) return 1;
+    }
+    return 0;
+}
+
+static int nm_is_gpu_swapchain_class(const WCHAR *cls) {
+    /* Never force WS_EX_LAYERED on Chromium/Electron/DirectX/WinUI3/Explorer-XAML windows so Desktop & Apps never stall! */
+    if (wcsstr(cls, L"Chrome_WidgetWin") != NULL || wcsstr(cls, L"SDL_app") != NULL ||
+        wcsstr(cls, L"UnrealWindow") != NULL || wcsstr(cls, L"UnityWndClass") != NULL ||
+        wcsstr(cls, L"Xaml") != NULL || wcsstr(cls, L"PopupHost") != NULL ||
+        _wcsicmp(cls, L"CabinetWClass") == 0 || _wcsicmp(cls, L"ExploreWClass") == 0 ||
+        _wcsicmp(cls, L"ApplicationFrameWindow") == 0 || _wcsicmp(cls, L"ForegroundStaging") == 0 ||
+        _wcsicmp(cls, L"ControlCenterWindow") == 0 ||
+        _wcsicmp(cls, L"CASCADIA_HOSTING_WINDOW_CLASS") == 0) {
+        return 1;
+    }
+    return 0;
+}
+
+static uintptr_t g_curStyleStamp = 1;
+
+void nm_bump_style_stamp(void) {
+    g_curStyleStamp++;
+    if (g_curStyleStamp == 0) g_curStyleStamp = 1;
+}
+
+static BOOL CALLBACK nm_style_enum_proc(HWND hwnd, LPARAM lParam) {
+    if (!IsWindowVisible(hwnd)) return TRUE;
+    LONG_PTR ex = GetWindowLongPtrW(hwnd, GWL_EXSTYLE);
+    if (ex & WS_EX_TOOLWINDOW) return TRUE;
+
+    WCHAR cls[64];
+    cls[0] = 0;
+    GetClassNameW(hwnd, cls, 63);
+    if (wcscmp(cls, L"Progman") == 0 || wcscmp(cls, L"WorkerW") == 0 ||
+        wcscmp(cls, L"Shell_TrayWnd") == 0 || wcscmp(cls, L"Shell_SecondaryTrayWnd") == 0 ||
+        wcscmp(cls, L"Windows.UI.Core.CoreWindow") == 0 ||
+        wcscmp(cls, L"NeuroMeterWidgetCls") == 0 || wcscmp(cls, L"NeuroUniverseCls") == 0 ||
+        wcscmp(cls, L"NeuroMenuCls") == 0 || wcscmp(cls, L"NeuroStartCls") == 0 ||
+        wcscmp(cls, L"NeuroPiPBarCls") == 0 || wcscmp(cls, L"NeuroAmpNativeCls") == 0) {
+        return TRUE;
+    }
+    if (GetWindowTextLengthW(hwnd) <= 0 && wcscmp(cls, L"#32770") != 0) return TRUE;
+
+    DwmStyleCtx *ctx = (DwmStyleCtx*)lParam;
+    if (ctx->restoreDefault) {
+        COLORREF defCol = 0xFFFFFFFFu;
+        DWORD defCorner = 0;
+        DWORD defBackdrop = 0;
+        DwmSetWindowAttribute(hwnd, DWMWA_BORDER_COLOR, &defCol, sizeof(defCol));
+        DwmSetWindowAttribute(hwnd, DWMWA_CAPTION_COLOR, &defCol, sizeof(defCol));
+        DwmSetWindowAttribute(hwnd, DWMWA_TEXT_COLOR, &defCol, sizeof(defCol));
+        DwmSetWindowAttribute(hwnd, DWMWA_WINDOW_CORNER_PREFERENCE, &defCorner, sizeof(defCorner));
+        DwmSetWindowAttribute(hwnd, DWMWA_SYSTEMBACKDROP_TYPE, &defBackdrop, sizeof(defBackdrop));
+        RemovePropW(hwnd, L"NeuroStyleStamp");
+        if (GetPropW(hwnd, L"NeuroGlassApplied") != NULL) {
+            SetLayeredWindowAttributes(hwnd, 0, 255, LWA_ALPHA);
+            SetWindowLongPtrW(hwnd, GWL_EXSTYLE, ex & ~WS_EX_LAYERED);
+            RemovePropW(hwnd, L"NeuroGlassApplied");
+            RedrawWindow(hwnd, NULL, NULL, RDW_FRAME | RDW_INVALIDATE);
+        }
+        return TRUE;
+    }
+
+    /* Skip already-styled windows on periodic ticks so DWM never stutters! */
+    uintptr_t prevStamp = (uintptr_t)GetPropW(hwnd, L"NeuroStyleStamp");
+    if (prevStamp == g_curStyleStamp) return TRUE;
+    SetPropW(hwnd, L"NeuroStyleStamp", (HANDLE)g_curStyleStamp);
+
+    BOOL dark = TRUE;
+    DwmSetWindowAttribute(hwnd, DWMWA_USE_IMMERSIVE_DARK_MODE, &dark, sizeof(dark));
+    DwmSetWindowAttribute(hwnd, DWMWA_BORDER_COLOR, &ctx->borderCol, sizeof(ctx->borderCol));
+    DwmSetWindowAttribute(hwnd, DWMWA_CAPTION_COLOR, &ctx->captionCol, sizeof(ctx->captionCol));
+    DwmSetWindowAttribute(hwnd, DWMWA_TEXT_COLOR, &ctx->textCol, sizeof(ctx->textCol));
+    DwmSetWindowAttribute(hwnd, DWMWA_WINDOW_CORNER_PREFERENCE, &ctx->cornerPref, sizeof(ctx->cornerPref));
+
+    RECT wrc;
+    int isFullGame = 0;
+    if (GetWindowRect(hwnd, &wrc)) {
+        int sw = GetSystemMetrics(SM_CXSCREEN), sh = GetSystemMetrics(SM_CYSCREEN);
+        if (wrc.left <= 0 && wrc.top <= 0 && wrc.right >= sw && wrc.bottom >= sh && !IsZoomed(hwnd)) {
+            isFullGame = 1;
+        }
+    }
+
+    int isGpuSwap = nm_is_gpu_swapchain_class(cls);
+    if (!isFullGame && !isGpuSwap && ctx->glassScope > 0) {
+        DWORD backdrop = 3; /* DWMSBT_TRANSIENTWINDOW only when glassScope is explicitly enabled */
+        DwmSetWindowAttribute(hwnd, DWMWA_SYSTEMBACKDROP_TYPE, &backdrop, sizeof(backdrop));
+    } else if (!isGpuSwap && ctx->glassScope == 0) {
+        DWORD defBackdrop = 0;
+        DwmSetWindowAttribute(hwnd, DWMWA_SYSTEMBACKDROP_TYPE, &defBackdrop, sizeof(defBackdrop));
+    }
+
+    int wantGlass = 0;
+    if (!isFullGame && !isGpuSwap && ctx->glassAlpha < 252 && ctx->glassScope > 0) {
+        if (ctx->glassScope >= 2 || nm_is_os_utility_class(cls)) wantGlass = 1;
+    }
+
+    if (wantGlass) {
+        int alreadyOwned = (GetPropW(hwnd, L"NeuroGlassApplied") != NULL) ? 1 : 0;
+        if (!(ex & WS_EX_LAYERED) || alreadyOwned) {
+            if (!(ex & WS_EX_LAYERED)) {
+                SetWindowLongPtrW(hwnd, GWL_EXSTYLE, ex | WS_EX_LAYERED);
+                SetPropW(hwnd, L"NeuroGlassApplied", (HANDLE)(uintptr_t)1);
+            }
+            SetLayeredWindowAttributes(hwnd, 0, ctx->glassAlpha, LWA_ALPHA);
+        }
+    } else if (GetPropW(hwnd, L"NeuroGlassApplied") != NULL) {
+        SetLayeredWindowAttributes(hwnd, 0, 255, LWA_ALPHA);
+        SetWindowLongPtrW(hwnd, GWL_EXSTYLE, ex & ~WS_EX_LAYERED);
+        RemovePropW(hwnd, L"NeuroGlassApplied");
+        RedrawWindow(hwnd, NULL, NULL, RDW_FRAME | RDW_INVALIDATE);
+    }
+    return TRUE;
+}
+
+void nm_apply_global_os_style(uint32_t borderArgb, uint32_t captionArgb, uint32_t textArgb, int sharpCorners, uint8_t glassAlpha, int glassScope, int restoreDefault) {
+    DwmStyleCtx ctx;
+    ctx.borderCol = nm_argb_to_colorref(borderArgb);
+    ctx.captionCol = nm_argb_to_colorref(captionArgb);
+    ctx.textCol = nm_argb_to_colorref(textArgb);
+    ctx.cornerPref = sharpCorners ? 1u : 2u;
+    ctx.glassAlpha = glassAlpha;
+    ctx.glassScope = glassScope;
+    ctx.restoreDefault = restoreDefault;
+    EnumWindows(nm_style_enum_proc, (LPARAM)&ctx);
+}
+
+void nm_apply_global_dwm_borders(uint32_t borderArgb, uint32_t captionArgb, int sharpCorners, int restoreDefault) {
+    nm_apply_global_os_style(borderArgb, captionArgb, borderArgb, sharpCorners, 255, 0, restoreDefault);
+}
+
+/* =========================================================================
+   3. NATIVE APPBAR TASKBAR REPLACEMENT ("NeuroBar" via SHAppBarMessage)
+   ========================================================================= */
+#define NM_MAX_TASKS 16
+
+typedef struct {
+    HWND  hwnd;
+    WCHAR title[64];
+    int   isActive;
+    int   isMinimized;
+} NmTaskItem;
+
+typedef struct {
+    NmTaskItem items[NM_MAX_TASKS];
+    int count;
+    HWND fgHwnd;
+} NmTaskList;
+
+static BOOL CALLBACK nm_enum_tasks_proc(HWND hwnd, LPARAM lParam) {
+    NmTaskList *list = (NmTaskList*)lParam;
+    if (list->count >= NM_MAX_TASKS) return FALSE;
+    if (!IsWindowVisible(hwnd)) return TRUE;
+
+    LONG_PTR ex = GetWindowLongPtrW(hwnd, GWL_EXSTYLE);
+    if (ex & WS_EX_TOOLWINDOW) return TRUE;
+    HWND owner = GetWindow(hwnd, GW_OWNER);
+    if (owner != NULL && !(ex & WS_EX_APPWINDOW)) return TRUE;
+
+    WCHAR cls[64];
+    if (GetClassNameW(hwnd, cls, 63) > 0) {
+        if (wcscmp(cls, L"Progman") == 0 || wcscmp(cls, L"WorkerW") == 0 ||
+            wcscmp(cls, L"Shell_TrayWnd") == 0 || wcscmp(cls, L"Windows.UI.Core.CoreWindow") == 0 ||
+            wcscmp(cls, L"NeuroMeterWidgetCls") == 0 || wcscmp(cls, L"NeuroBarCls") == 0) {
+            return TRUE;
+        }
+    }
+
+    WCHAR title[128];
+    int len = GetWindowTextW(hwnd, title, 127);
+    if (len <= 0) return TRUE;
+    if (wcscmp(title, L"Program Manager") == 0 || wcscmp(title, L"Settings") == 0) return TRUE;
+
+    /* Skip cloaked UWP background shells on Win10/11 */
+    DWORD cloaked = 0;
+    DwmGetWindowAttribute(hwnd, 14 /* DWMWA_CLOAKED */, &cloaked, sizeof(cloaked));
+    if (cloaked != 0) return TRUE;
+
+    NmTaskItem *it = &list->items[list->count++];
+    it->hwnd = hwnd;
+    wcsncpy(it->title, title, 63);
+    it->title[63] = 0;
+    it->isActive = (hwnd == list->fgHwnd) ? 1 : 0;
+    it->isMinimized = IsIconic(hwnd) ? 1 : 0;
+    return TRUE;
+}
+
+int nm_collect_open_tasks(HWND *outHwnds, WCHAR outTitles[][64], int *outStates, int maxItems) {
+    NmTaskList list;
+    memset(&list, 0, sizeof(list));
+    list.fgHwnd = GetForegroundWindow();
+    EnumWindows(nm_enum_tasks_proc, (LPARAM)&list);
+    int n = list.count < maxItems ? list.count : maxItems;
+    for (int i = 0; i < n; i++) {
+        outHwnds[i] = list.items[i].hwnd;
+        wcsncpy(outTitles[i], list.items[i].title, 63);
+        outTitles[i][63] = 0;
+        outStates[i] = (list.items[i].isActive ? 1 : 0) | (list.items[i].isMinimized ? 2 : 0);
+    }
+    return n;
+}
+
+void nm_refresh_appbar_pos(HWND hwndBar, UINT edge, int heightPx) {
+    /* Position bar cleanly at its edge WITHOUT calling SHAppBarMessage(ABM_SETPOS) (which storms Explorer with ABN_POSCHANGED on Win11!) */
+    if (!hwndBar || heightPx <= 0 || !IsWindow(hwndBar)) return;
+    int sw = GetSystemMetrics(SM_CXSCREEN);
+    int sh = GetSystemMetrics(SM_CYSCREEN);
+    int y = (edge == ABE_TOP) ? 0 : (sh - heightPx);
+    SetWindowPos(hwndBar, HWND_TOPMOST, 0, y, sw, heightPx, SWP_NOACTIVATE | SWP_SHOWWINDOW);
+}
+
+void nm_register_appbar_edge(HWND hwndBar, UINT edge, int heightPx, int enable) {
+    if (!hwndBar || !enable) return;
+    nm_refresh_appbar_pos(hwndBar, edge, heightPx);
+}
+
+void nm_register_appbar(HWND hwndBar, int heightPx, int enable) {
+    nm_register_appbar_edge(hwndBar, ABE_BOTTOM, heightPx, enable);
+}
+
+void nm_trigger_start_menu(void) {
+    keybd_event(VK_LWIN, 0, 0, 0);
+    keybd_event(VK_LWIN, 0, KEYEVENTF_KEYUP, 0);
+}
+
+static RECT g_origWorkArea = { 0, 0, 0, 0 };
+static int  g_savedWorkArea = 0;
+
+static BOOL CALLBACK nm_refit_zoomed_proc(HWND hwnd, LPARAM lParam) {
+    if (!IsWindowVisible(hwnd) || !IsZoomed(hwnd)) return TRUE;
+    LONG_PTR ex = GetWindowLongPtrW(hwnd, GWL_EXSTYLE);
+    if (ex & WS_EX_TOOLWINDOW) return TRUE;
+    WCHAR cls[64];
+    if (GetClassNameW(hwnd, cls, 63) > 0) {
+        if (wcscmp(cls, L"Progman") == 0 || wcscmp(cls, L"WorkerW") == 0 ||
+            wcscmp(cls, L"Windows.UI.Core.CoreWindow") == 0) return TRUE;
+    }
+
+    RECT *wa = (RECT*)lParam;
+    RECT cur;
+    if (!GetWindowRect(hwnd, &cur)) return TRUE;
+
+    int pad = GetSystemMetrics(SM_CXSIZEFRAME) + GetSystemMetrics(SM_CXPADDEDBORDER);
+    int okStandard = (abs(cur.top - (wa->top - pad)) <= 4 && abs(cur.bottom - (wa->bottom + pad)) <= 4);
+    int okFrameless = (abs(cur.top - wa->top) <= 4 && abs(cur.bottom - wa->bottom) <= 4);
+    if (okStandard || okFrameless) return TRUE;
+
+    /* Re-maximize cleanly against the new OS AppBar/WorkArea bounds (works on Win32 + Electron/Antigravity!) */
+    SendMessageW(hwnd, WM_SETREDRAW, FALSE, 0);
+    ShowWindow(hwnd, SW_RESTORE);
+    ShowWindow(hwnd, SW_MAXIMIZE);
+    SendMessageW(hwnd, WM_SETREDRAW, TRUE, 0);
+    RedrawWindow(hwnd, NULL, NULL, RDW_ERASE | RDW_FRAME | RDW_INVALIDATE | RDW_ALLCHILDREN);
+    return TRUE;
+}
+
+void nm_apply_work_area(int topPx, int bottomPx, int restoreOrig) {
+    if (!g_savedWorkArea) {
+        SystemParametersInfoW(SPI_GETWORKAREA, 0, &g_origWorkArea, 0);
+        g_savedWorkArea = 1;
+    }
+    int sw = GetSystemMetrics(SM_CXSCREEN);
+    int sh = GetSystemMetrics(SM_CYSCREEN);
+    RECT wa;
+    if (restoreOrig) {
+        wa.left = 0;
+        wa.top = 0;
+        wa.right = sw;
+        wa.bottom = sh - 48;
+        if (g_origWorkArea.right > g_origWorkArea.left && g_origWorkArea.bottom > g_origWorkArea.top) {
+            wa = g_origWorkArea;
+        }
+    } else {
+        wa.left = 0;
+        wa.top = topPx;
+        wa.right = sw;
+        wa.bottom = sh - bottomPx;
+    }
+
+    /* Only call SPI_SETWORKAREA + refit when the OS work area actually differs! */
+    RECT curOsWa = {0, 0, 0, 0};
+    SystemParametersInfoW(SPI_GETWORKAREA, 0, &curOsWa, 0);
+    if (curOsWa.left == wa.left && curOsWa.top == wa.top &&
+        curOsWa.right == wa.right && curOsWa.bottom == wa.bottom) {
+        return;
+    }
+
+    SystemParametersInfoW(SPI_SETWORKAREA, 0, &wa, SPIF_SENDCHANGE);
+    EnumWindows(nm_refit_zoomed_proc, (LPARAM)&wa);
+}
+
+void nm_toggle_task_window(HWND targetHwnd) {
+    if (!IsWindow(targetHwnd)) return;
+    /* Bypass Win11 Foreground Lock cleanly without closing or killing anything */
+    HWND fg = GetForegroundWindow();
+    if (fg == targetHwnd && !IsIconic(targetHwnd)) {
+        ShowWindow(targetHwnd, SW_MINIMIZE);
+        return;
+    }
+    DWORD curTid = GetCurrentThreadId();
+    DWORD fgTid = fg ? GetWindowThreadProcessId(fg, NULL) : 0;
+    if (fgTid && fgTid != curTid) AttachThreadInput(curTid, fgTid, TRUE);
+    if (IsIconic(targetHwnd)) ShowWindow(targetHwnd, SW_RESTORE);
+    else ShowWindow(targetHwnd, SW_SHOW);
+    BringWindowToTop(targetHwnd);
+    SetForegroundWindow(targetHwnd);
+    if (fgTid && fgTid != curTid) AttachThreadInput(curTid, fgTid, FALSE);
+}
+
+/* =========================================================================
+   4. PROCEDURAL THEME-MATCHED UI SOUND SYNTHESIZER (IN-MEMORY WAV + WINMM)
+   ========================================================================= */
+#pragma pack(push, 1)
+typedef struct {
+    char     riff[4];
+    uint32_t totalSize;
+    char     wave[4];
+    char     fmt[4];
+    uint32_t fmtSize;
+    uint16_t audioFormat;
+    uint16_t numChannels;
+    uint32_t sampleRate;
+    uint32_t byteRate;
+    uint16_t blockAlign;
+    uint16_t bitsPerSample;
+    char     data[4];
+    uint32_t dataSize;
+} WAV_PCM_HDR;
+#pragma pack(pop)
+
+enum {
+    NM_SND_HOVER  = 0,
+    NM_SND_CLICK  = 1,
+    NM_SND_MENU   = 2,
+    NM_SND_THEME  = 3,
+    NM_SND_SLEEP  = 4,
+    NM_SND_WAKE   = 5,
+    NM_SND_COUNT  = 6
+};
+
+static uint8_t *g_sndBuffers[NM_SND_COUNT] = { NULL, NULL, NULL, NULL, NULL, NULL };
+static int g_soundEnabled = 1;
+
+static void nm_build_synth_wav(int slot, double f0, double f1, int durMs, int styleProfile) {
+    if (slot < 0 || slot >= NM_SND_COUNT) return;
+    if (g_sndBuffers[slot]) { free(g_sndBuffers[slot]); g_sndBuffers[slot] = NULL; }
+
+    uint32_t sr = 22050;
+    uint32_t samples = (sr * (uint32_t)durMs) / 1000u;
+    uint32_t dataBytes = samples * 2u;
+    uint8_t *buf = (uint8_t*)malloc(sizeof(WAV_PCM_HDR) + dataBytes);
+    if (!buf) return;
+
+    WAV_PCM_HDR hdr;
+    memcpy(hdr.riff, "RIFF", 4);
+    hdr.totalSize = (uint32_t)(sizeof(WAV_PCM_HDR) - 8 + dataBytes);
+    memcpy(hdr.wave, "WAVE", 4);
+    memcpy(hdr.fmt, "fmt ", 4);
+    hdr.fmtSize = 16;
+    hdr.audioFormat = 1;
+    hdr.numChannels = 1;
+    hdr.sampleRate = sr;
+    hdr.byteRate = sr * 2u;
+    hdr.blockAlign = 2;
+    hdr.bitsPerSample = 16;
+    memcpy(hdr.data, "data", 4);
+    hdr.dataSize = dataBytes;
+    memcpy(buf, &hdr, sizeof(hdr));
+
+    int16_t *pcm = (int16_t*)(buf + sizeof(WAV_PCM_HDR));
+    double phase = 0.0;
+    double phase2 = 0.0;
+    for (uint32_t i = 0; i < samples; i++) {
+        double t = (double)i / (double)samples;
+        double freq = f0 + (f1 - f0) * t;
+        phase += (6.28318530718 * freq) / (double)sr;
+        phase2 += (6.28318530718 * freq * 1.4983) / (double)sr; /* fifth harmonic */
+
+        /* Smooth attack + exponential decay envelope (zero clicks) */
+        double env = (t < 0.06) ? (t / 0.06) : exp(-4.2 * (t - 0.06));
+        double sig = sin(phase);
+        if (styleProfile == 1) {
+            /* CyberNox: crisp futuristic harmonic edge */
+            sig = 0.68 * sin(phase) + 0.22 * sin(phase * 2.0) + 0.10 * (sin(phase) >= 0.0 ? 0.6 : -0.6);
+        } else if (styleProfile == 3) {
+            /* PangeaGold: rich warm resonant fifth chord */
+            sig = 0.62 * sin(phase) + 0.38 * sin(phase2);
+        } else {
+            /* MinimalGlass: pure soft sine crystal drop */
+            sig = 0.80 * sin(phase) + 0.20 * sin(phase2);
+        }
+
+        double val = sig * env * 8500.0;
+        if (val > 32000.0) val = 32000.0;
+        if (val < -32000.0) val = -32000.0;
+        pcm[i] = (int16_t)val;
+    }
+    g_sndBuffers[slot] = buf;
+}
+
+void nm_init_theme_sounds(int styleProfile) {
+    if (styleProfile == 1) {
+        /* CyberNox Sci-Fi Synth Pack */
+        nm_build_synth_wav(NM_SND_HOVER, 980.0,  1320.0, 28,  1);
+        nm_build_synth_wav(NM_SND_CLICK, 620.0,  1480.0, 65,  1);
+        nm_build_synth_wav(NM_SND_MENU,  440.0,  880.0,  85,  1);
+        nm_build_synth_wav(NM_SND_THEME, 330.0,  990.0,  190, 1);
+        nm_build_synth_wav(NM_SND_SLEEP, 660.0,  220.0,  240, 1);
+        nm_build_synth_wav(NM_SND_WAKE,  260.0,  780.0,  210, 1);
+    } else if (styleProfile == 3) {
+        /* PangeaGold Harmonic Pack */
+        nm_build_synth_wav(NM_SND_HOVER, 523.25, 659.25, 32,  3);
+        nm_build_synth_wav(NM_SND_CLICK, 440.0,  659.25, 80,  3);
+        nm_build_synth_wav(NM_SND_MENU,  392.0,  587.33, 100, 3);
+        nm_build_synth_wav(NM_SND_THEME, 293.66, 587.33, 220, 3);
+        nm_build_synth_wav(NM_SND_SLEEP, 440.0,  220.0,  250, 3);
+        nm_build_synth_wav(NM_SND_WAKE,  293.66, 659.25, 220, 3);
+    } else {
+        /* MinimalGlass Crystal Pack */
+        nm_build_synth_wav(NM_SND_HOVER, 784.0,  987.77, 26,  2);
+        nm_build_synth_wav(NM_SND_CLICK, 587.33, 880.0,  65,  2);
+        nm_build_synth_wav(NM_SND_MENU,  523.25, 783.99, 85,  2);
+        nm_build_synth_wav(NM_SND_THEME, 440.0,  880.0,  180, 2);
+        nm_build_synth_wav(NM_SND_SLEEP, 587.33, 293.66, 220, 2);
+        nm_build_synth_wav(NM_SND_WAKE,  392.0,  783.99, 200, 2);
+    }
+}
+
+void nm_set_sound_enabled(int enabled) {
+    g_soundEnabled = enabled ? 1 : 0;
+}
+
+int nm_get_sound_enabled(void) {
+    return g_soundEnabled;
+}
+
+void nm_play_ui_sound(int slot) {
+    if (!g_soundEnabled || slot < 0 || slot >= NM_SND_COUNT) return;
+    if (g_sndBuffers[slot]) {
+        PlaySoundA((LPCSTR)g_sndBuffers[slot], NULL, SND_MEMORY | SND_ASYNC | SND_NODEFAULT);
+    }
+}
+
+void nm_free_sounds(void) {
+    PlaySoundA(NULL, NULL, 0);
+    for (int i = 0; i < NM_SND_COUNT; i++) {
+        if (g_sndBuffers[i]) {
+            free(g_sndBuffers[i]);
+            g_sndBuffers[i] = NULL;
+        }
+    }
+}
+
+/* =========================================================================
+   5. NEUROBOOST: NATIVE RAM PURGER, BLOAT TRIMMER & FULLSCREEN GAME DETECTOR
+   ========================================================================= */
+static int nm_is_win11_bloat_name(const WCHAR *exeName) {
+    static const WCHAR *BLOAT[] = {
+        L"Widgets.exe",
+        L"WidgetService.exe",
+        L"PhoneExperienceHost.exe",
+        L"YourPhone.exe",
+        L"GameBarPresenceWriter.exe",
+        L"CrossDeviceService.exe",
+        NULL
+    };
+    for (int i = 0; BLOAT[i] != NULL; i++) {
+        if (_wcsicmp(exeName, BLOAT[i]) == 0) return 1;
+    }
+    return 0;
+}
+
+/* Returns freed MB (never closes user apps, browsers, IDEs, or NeuroAMP!) */
+int nm_boost_system_ram(int killWinBloat) {
+    MEMORYSTATUSEX beforeMem, afterMem;
+    beforeMem.dwLength = sizeof(beforeMem);
+    afterMem.dwLength = sizeof(afterMem);
+    GlobalMemoryStatusEx(&beforeMem);
+
+    HWND fg = GetForegroundWindow();
+    DWORD fgPid = 0;
+    if (fg) GetWindowThreadProcessId(fg, &fgPid);
+    DWORD selfPid = GetCurrentProcessId();
+
+    HANDLE snap = CreateToolhelp32Snapshot(TH32CS_SNAPPROCESS, 0);
+    if (snap != INVALID_HANDLE_VALUE) {
+        PROCESSENTRY32W pe;
+        memset(&pe, 0, sizeof(pe));
+        pe.dwSize = sizeof(pe);
+        if (Process32FirstW(snap, &pe)) {
+            do {
+                if (pe.th32ProcessID <= 4 || pe.th32ProcessID == fgPid) continue;
+                /* Protect audio/radio server so streams never hiccup */
+                if (_wcsicmp(pe.szExeFile, L"neuroamp.exe") == 0 || _wcsicmp(pe.szExeFile, L"NeuroAMP.exe") == 0) {
+                    continue;
+                }
+                if (killWinBloat && nm_is_win11_bloat_name(pe.szExeFile)) {
+                    HANDLE hBloat = OpenProcess(PROCESS_TERMINATE, FALSE, pe.th32ProcessID);
+                    if (hBloat) {
+                        TerminateProcess(hBloat, 0);
+                        CloseHandle(hBloat);
+                        continue;
+                    }
+                }
+                if (pe.th32ProcessID != selfPid) {
+                    HANDLE hProc = OpenProcess(PROCESS_QUERY_INFORMATION | PROCESS_SET_QUOTA, FALSE, pe.th32ProcessID);
+                    if (hProc) {
+                        SetProcessWorkingSetSize(hProc, (SIZE_T)-1, (SIZE_T)-1);
+                        CloseHandle(hProc);
+                    }
+                }
+            } while (Process32NextW(snap, &pe));
+        }
+        CloseHandle(snap);
+    }
+
+    /* Also trim NeuroMeter's own working set */
+    SetProcessWorkingSetSize(GetCurrentProcess(), (SIZE_T)-1, (SIZE_T)-1);
+
+    GlobalMemoryStatusEx(&afterMem);
+    if (afterMem.ullAvailPhys > beforeMem.ullAvailPhys) {
+        return (int)((afterMem.ullAvailPhys - beforeMem.ullAvailPhys) / (1024ULL * 1024ULL));
+    }
+    return 0;
+}
+
+int nm_is_fullscreen_game_active(void) {
+    HWND fg = GetForegroundWindow();
+    if (!fg || !IsWindowVisible(fg)) return 0;
+    WCHAR cls[64];
+    if (GetClassNameW(fg, cls, 63) > 0) {
+        if (wcscmp(cls, L"Progman") == 0 || wcscmp(cls, L"WorkerW") == 0 ||
+            wcscmp(cls, L"Shell_TrayWnd") == 0 || wcscmp(cls, L"NeuroUniverseCls") == 0 ||
+            wcscmp(cls, L"NeuroMeterWidgetCls") == 0) {
+            return 0;
+        }
+    }
+    RECT rc;
+    if (!GetWindowRect(fg, &rc)) return 0;
+    int sw = GetSystemMetrics(SM_CXSCREEN);
+    int sh = GetSystemMetrics(SM_CYSCREEN);
+    return (rc.left <= 0 && rc.top <= 0 && rc.right >= sw && rc.bottom >= sh) ? 1 : 0;
+}
+
+/* Emergency desktop restoration executed by Dead-Man's-Switch Watchdog */
+void nm_emergency_restore_desktop(void) {
+    HWND mainTb = FindWindowA("Shell_TrayWnd", NULL);
+    if (mainTb) ShowWindow(mainTb, SW_SHOW);
+    HWND secTb = NULL;
+    while ((secTb = FindWindowExA(NULL, secTb, "Shell_SecondaryTrayWnd", NULL)) != NULL) {
+        ShowWindow(secTb, SW_SHOW);
+    }
+    /* Only restore desktop icons if NeuroMeter itself hid them during this session! */
+    int didHideIcons = 0;
+    FILE *fbak = fopen("C:\\NeuroMeter\\desktop_backup.ini", "rb");
+    if (fbak) {
+        char bline[256];
+        while (fgets(bline, sizeof(bline), fbak)) {
+            if (_strnicmp(bline, "NeuroHidIcons=1", 15) == 0) didHideIcons = 1;
+        }
+        fclose(fbak);
+    }
+    if (didHideIcons) {
+        HWND progman = FindWindowA("Progman", NULL);
+        HWND defView = progman ? FindWindowExA(progman, NULL, "SHELLDLL_DefView", NULL) : NULL;
+        if (!defView) {
+            HWND w = NULL;
+            while ((w = FindWindowExA(NULL, w, "WorkerW", NULL)) != NULL) {
+                defView = FindWindowExA(w, NULL, "SHELLDLL_DefView", NULL);
+                if (defView) break;
+            }
+        }
+        if (defView) {
+            HWND lv = FindWindowExA(defView, NULL, "SysListView32", NULL);
+            if (lv) ShowWindow(lv, SW_SHOW);
+        }
+    }
+    nm_apply_global_os_style(0, 0, 0, 0, 255, 0, 1);
+    int sw = GetSystemMetrics(SM_CXSCREEN);
+    int sh = GetSystemMetrics(SM_CYSCREEN);
+    RECT wa = { 0, 0, sw, sh - 48 };
+    SystemParametersInfoW(SPI_SETWORKAREA, 0, &wa, SPIF_SENDCHANGE);
+    EnumWindows(nm_refit_zoomed_proc, (LPARAM)&wa);
+    /* Ensure Explorer shell is alive */
+    if (!FindWindowA("Shell_TrayWnd", NULL)) {
+        ShellExecuteA(NULL, "open", "explorer.exe", NULL, NULL, SW_SHOWNORMAL);
+    }
+}
+
+/* =========================================================================
+   6. NATIVE GAME LIBRARY INDEXER & DISCORD LAUNCHER
+   ========================================================================= */
+void nm_launch_discord(void) {
+    WCHAR desk[MAX_PATH];
+    if (SHGetFolderPathW(NULL, CSIDL_DESKTOPDIRECTORY, NULL, 0, desk) == S_OK) {
+        WCHAR lnk[MAX_PATH];
+        swprintf(lnk, MAX_PATH, L"%ls\\Discord.lnk", desk);
+        if (GetFileAttributesW(lnk) != INVALID_FILE_ATTRIBUTES) {
+            ShellExecuteW(NULL, L"open", lnk, NULL, NULL, SW_SHOWNORMAL);
+            return;
+        }
+    }
+    WCHAR localApp[MAX_PATH];
+    if (GetEnvironmentVariableW(L"LOCALAPPDATA", localApp, MAX_PATH) > 0) {
+        WCHAR upd[MAX_PATH];
+        swprintf(upd, MAX_PATH, L"%ls\\Discord\\Update.exe", localApp);
+        if (GetFileAttributesW(upd) != INVALID_FILE_ATTRIBUTES) {
+            ShellExecuteW(NULL, L"open", upd, L"--processStart Discord.exe", NULL, SW_SHOWNORMAL);
+            return;
+        }
+    }
+    ShellExecuteW(NULL, L"open", L"https://discord.com/app", NULL, NULL, SW_SHOWNORMAL);
+}
+
+static int nm_is_game_keyword(const WCHAR *name) {
+    static const WCHAR *KW[] = {
+        L"Steam", L"Battle.net", L"Riot", L"Roblox", L"Epic", L"CurseForge",
+        L"Grand Theft Auto", L"GTA", L"AION", L"Aniimo", L"WoW", L"Warcraft",
+        L"3DMark", L"Simulator", L"Warhammer", L"Minecraft", L"Valorant",
+        L"League", L"Fortnite", L"Cyberpunk", L"DOOM", L"Counter-Strike",
+        L"Ubisoft", L"GOG", L"Play", L"Game", NULL
+    };
+    /* Exclude non-game utilities */
+    if (wcsstr(name, L"Uninstall") || wcsstr(name, L"Desinstalar") || wcsstr(name, L"Discord") ||
+        wcsstr(name, L"Chrome") || wcsstr(name, L"Edge") || wcsstr(name, L"Opera") ||
+        wcsstr(name, L"Antigravity") || wcsstr(name, L"Visual Studio")) {
+        return 0;
+    }
+    for (int i = 0; KW[i] != NULL; i++) {
+        /* Case-insensitive substring check */
+        WCHAR lowName[128], lowKw[64];
+        wcsncpy(lowName, name, 127); lowName[127] = 0; _wcslwr(lowName);
+        wcsncpy(lowKw, KW[i], 63); lowKw[63] = 0; _wcslwr(lowKw);
+        if (wcsstr(lowName, lowKw)) return 1;
+    }
+    return 0;
+}
+
+static void nm_add_game_unique(WCHAR outNames[][64], WCHAR outPaths[][MAX_PATH], int *count, int maxGames, const WCHAR *rawFile, const WCHAR *fullPath) {
+    if (*count >= maxGames) return;
+    WCHAR clean[64];
+    wcsncpy(clean, rawFile, 63);
+    clean[63] = 0;
+    WCHAR *dot = wcsrchr(clean, L'.');
+    if (dot) *dot = 0;
+    if (!clean[0]) return;
+
+    for (int i = 0; i < *count; i++) {
+        if (_wcsicmp(outNames[i], clean) == 0) return;
+    }
+    swprintf(outNames[*count], 64, L"🎮 %ls", clean);
+    wcsncpy(outPaths[*count], fullPath, MAX_PATH - 1);
+    outPaths[*count][MAX_PATH - 1] = 0;
+    (*count)++;
+}
+
+static void nm_scan_folder_for_games(const WCHAR *dir, int acceptAll, WCHAR outNames[][64], WCHAR outPaths[][MAX_PATH], int *count, int maxGames, int depth) {
+    if (*count >= maxGames || depth > 1) return;
+    WCHAR pat[MAX_PATH];
+    swprintf(pat, MAX_PATH, L"%ls\\*", dir);
+    WIN32_FIND_DATAW fd;
+    HANDLE h = FindFirstFileW(pat, &fd);
+    if (h == INVALID_HANDLE_VALUE) return;
+    do {
+        if (wcscmp(fd.cFileName, L".") == 0 || wcscmp(fd.cFileName, L"..") == 0) continue;
+        WCHAR full[MAX_PATH];
+        swprintf(full, MAX_PATH, L"%ls\\%ls", dir, fd.cFileName);
+        if (fd.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY) {
+            if (depth == 0 && (acceptAll || nm_is_game_keyword(fd.cFileName))) {
+                nm_scan_folder_for_games(full, 1, outNames, outPaths, count, maxGames, depth + 1);
+            }
+        } else {
+            const WCHAR *ext = wcsrchr(fd.cFileName, L'.');
+            if (!ext) continue;
+            int isUrl = (_wcsicmp(ext, L".url") == 0);
+            int isLnk = (_wcsicmp(ext, L".lnk") == 0 || _wcsicmp(ext, L".exe") == 0);
+            if (!isUrl && !isLnk) continue;
+            /* Desktop .url files are game launcher shortcuts (Steam/Purple/Epic); .lnk filtered by game keywords unless in custom Games folder */
+            if (acceptAll || isUrl || nm_is_game_keyword(fd.cFileName)) {
+                if (!wcsstr(fd.cFileName, L"Uninstall") && !wcsstr(fd.cFileName, L"Website") && !wcsstr(fd.cFileName, L"Support")) {
+                    nm_add_game_unique(outNames, outPaths, count, maxGames, fd.cFileName, full);
+                }
+            }
+        }
+    } while (FindNextFileW(h, &fd));
+    FindClose(h);
+}
+
+int nm_index_installed_games(const char *baseDir, WCHAR outNames[][64], WCHAR outPaths[][MAX_PATH], int maxGames) {
+    int count = 0;
+    /* 1. Custom C:\NeuroMeter\Games folder (accepts 100% of shortcuts dropped there!) */
+    WCHAR customDir[MAX_PATH];
+    WCHAR wBase[MAX_PATH];
+    MultiByteToWideChar(CP_UTF8, 0, baseDir, -1, wBase, MAX_PATH - 1);
+    swprintf(customDir, MAX_PATH, L"%ls\\Games", wBase);
+    CreateDirectoryW(customDir, NULL);
+    nm_scan_folder_for_games(customDir, 1, outNames, outPaths, &count, maxGames, 0);
+
+    /* 2. User's real Desktop (including OneDrive\Desktop) + Public Desktop */
+    WCHAR desk[MAX_PATH];
+    if (SHGetFolderPathW(NULL, CSIDL_DESKTOPDIRECTORY, NULL, 0, desk) == S_OK) {
+        nm_scan_folder_for_games(desk, 0, outNames, outPaths, &count, maxGames, 0);
+    }
+    if (SHGetFolderPathW(NULL, CSIDL_COMMON_DESKTOPDIRECTORY, NULL, 0, desk) == S_OK) {
+        nm_scan_folder_for_games(desk, 0, outNames, outPaths, &count, maxGames, 0);
+    }
+    /* 3. User & Common Start Menu Programs */
+    if (SHGetFolderPathW(NULL, CSIDL_COMMON_PROGRAMS, NULL, 0, desk) == S_OK) {
+        nm_scan_folder_for_games(desk, 0, outNames, outPaths, &count, maxGames, 0);
+    }
+    if (SHGetFolderPathW(NULL, CSIDL_PROGRAMS, NULL, 0, desk) == S_OK) {
+        nm_scan_folder_for_games(desk, 0, outNames, outPaths, &count, maxGames, 0);
+    }
+    return count;
+}
+
+HICON nm_extract_file_icon(const WCHAR *path) {
+    if (!path || !path[0]) return NULL;
+    const WCHAR *ext = wcsrchr(path, L'.');
+    if (ext && _wcsicmp(ext, L".url") == 0) {
+        WCHAR icoFile[MAX_PATH] = {0};
+        if (GetPrivateProfileStringW(L"InternetShortcut", L"IconFile", L"", icoFile, MAX_PATH - 1, path) > 0) {
+            int icoIdx = GetPrivateProfileIntW(L"InternetShortcut", L"IconIndex", 0, path);
+            HICON hSmall = NULL;
+            if (ExtractIconExW(icoFile, icoIdx, NULL, &hSmall, 1) > 0 && hSmall) return hSmall;
+        }
+    }
+    SHFILEINFOW sfi;
+    memset(&sfi, 0, sizeof(sfi));
+    if (SHGetFileInfoW(path, 0, &sfi, sizeof(sfi), SHGFI_ICON | SHGFI_SMALLICON) && sfi.hIcon) {
+        return sfi.hIcon;
+    }
+    return NULL;
+}
+
+HICON nm_get_window_small_icon(HWND hwnd) {
+    if (!IsWindow(hwnd)) return NULL;
+    /* Non-blocking class icon lookup ONLY (never SendMessageTimeoutW on main UI thread!) */
+    HICON hIco = (HICON)GetClassLongPtrW(hwnd, GCLP_HICONSM);
+    if (!hIco) hIco = (HICON)GetClassLongPtrW(hwnd, GCLP_HICON);
+    return hIco;
+}
+
+/* =========================================================================
+   7. FULL WINDOWS START MENU PROGRAM INDEXER (ALL INSTALLED APPS A-Z)
+   ========================================================================= */
+static void nm_scan_start_dir_rec(const WCHAR *dir, WCHAR outNames[][64], WCHAR outPaths[][MAX_PATH], int *count, int maxApps, int depth) {
+    if (*count >= maxApps || depth > 2) return;
+    WCHAR pat[MAX_PATH];
+    swprintf(pat, MAX_PATH, L"%ls\\*", dir);
+    WIN32_FIND_DATAW fd;
+    HANDLE h = FindFirstFileW(pat, &fd);
+    if (h == INVALID_HANDLE_VALUE) return;
+    do {
+        if (wcscmp(fd.cFileName, L".") == 0 || wcscmp(fd.cFileName, L"..") == 0) continue;
+        if (fd.dwFileAttributes & FILE_ATTRIBUTE_HIDDEN) continue;
+        WCHAR full[MAX_PATH];
+        swprintf(full, MAX_PATH, L"%ls\\%ls", dir, fd.cFileName);
+        if (fd.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY) {
+            if (_wcsicmp(fd.cFileName, L"Startup") != 0 && _wcsicmp(fd.cFileName, L"Administrative Tools") != 0) {
+                nm_scan_start_dir_rec(full, outNames, outPaths, count, maxApps, depth + 1);
+            }
+        } else {
+            const WCHAR *ext = wcsrchr(fd.cFileName, L'.');
+            if (!ext) continue;
+            if (_wcsicmp(ext, L".lnk") != 0 && _wcsicmp(ext, L".appref-ms") != 0 && _wcsicmp(ext, L".url") != 0) continue;
+            if (wcsstr(fd.cFileName, L"Uninstall") || wcsstr(fd.cFileName, L"Desinstalar") ||
+                wcsstr(fd.cFileName, L"Readme") || wcsstr(fd.cFileName, L"Help") || wcsstr(fd.cFileName, L"Manual")) {
+                continue;
+            }
+            WCHAR clean[64];
+            wcsncpy(clean, fd.cFileName, 63);
+            clean[63] = 0;
+            WCHAR *dot = wcsrchr(clean, L'.');
+            if (dot) *dot = 0;
+            if (!clean[0]) continue;
+
+            int dup = 0;
+            for (int i = 0; i < *count; i++) {
+                if (_wcsicmp(outNames[i], clean) == 0) { dup = 1; break; }
+            }
+            if (!dup && *count < maxApps) {
+                wcsncpy(outNames[*count], clean, 63);
+                outNames[*count][63] = 0;
+                wcsncpy(outPaths[*count], full, MAX_PATH - 1);
+                outPaths[*count][MAX_PATH - 1] = 0;
+                (*count)++;
+            }
+        }
+    } while (FindNextFileW(h, &fd));
+    FindClose(h);
+}
+
+int nm_index_all_start_apps(WCHAR outNames[][64], WCHAR outPaths[][MAX_PATH], int maxApps) {
+    int count = 0;
+    WCHAR dir[MAX_PATH];
+    if (SHGetFolderPathW(NULL, CSIDL_PROGRAMS, NULL, 0, dir) == S_OK) {
+        nm_scan_start_dir_rec(dir, outNames, outPaths, &count, maxApps, 0);
+    }
+    if (SHGetFolderPathW(NULL, CSIDL_COMMON_PROGRAMS, NULL, 0, dir) == S_OK) {
+        nm_scan_start_dir_rec(dir, outNames, outPaths, &count, maxApps, 0);
+    }
+    if (SHGetFolderPathW(NULL, CSIDL_DESKTOPDIRECTORY, NULL, 0, dir) == S_OK) {
+        nm_scan_start_dir_rec(dir, outNames, outPaths, &count, maxApps, 0);
+    }
+    /* Sort alphabetically A-Z */
+    for (int i = 0; i < count - 1; i++) {
+        for (int j = i + 1; j < count; j++) {
+            if (_wcsicmp(outNames[i], outNames[j]) > 0) {
+                WCHAR tn[64], tp[MAX_PATH];
+                memcpy(tn, outNames[i], sizeof(tn));
+                memcpy(outNames[i], outNames[j], sizeof(tn));
+                memcpy(outNames[j], tn, sizeof(tn));
+                memcpy(tp, outPaths[i], sizeof(tp));
+                memcpy(outPaths[i], outPaths[j], sizeof(tp));
+                memcpy(outPaths[j], tp, sizeof(tp));
+            }
+        }
+    }
+    return count;
+}
+
+/* =========================================================================
+   8. NEURO-PIP: ALWAYS-ON-TOP DRAGGABLE VIDEO VISOR (NETFLIX / YOUTUBE / ANY)
+   ========================================================================= */
+static HWND    g_pipHwnd = NULL;
+static HWND    g_pipPrevSnap[128];
+static int     g_pipPrevCount = 0;
+static int     g_pipWaitingSpawn = 0;
+static DWORD   g_pipSpawnTick = 0;
+static int     g_pipGhostMode = 0;
+static uint8_t g_pipAlpha = 255;
+static int     g_pipSizePreset = 1; /* 0 = S (384x224), 1 = M (490x286), 2 = L (660x382) */
+
+static BOOL CALLBACK nm_snap_wins_proc(HWND hwnd, LPARAM lParam) {
+    (void)lParam;
+    if (!IsWindowVisible(hwnd)) return TRUE;
+    WCHAR cls[64] = {0};
+    GetClassNameW(hwnd, cls, 63);
+    if (wcsstr(cls, L"Chrome_WidgetWin") != NULL && g_pipPrevCount < 128) {
+        g_pipPrevSnap[g_pipPrevCount++] = hwnd;
+    }
+    return TRUE;
+}
+
+static BOOL CALLBACK nm_detect_new_pip_proc(HWND hwnd, LPARAM lParam) {
+    (void)lParam;
+    if (!IsWindowVisible(hwnd)) return TRUE;
+    if (GetWindowTextLengthW(hwnd) <= 0) return TRUE;
+    WCHAR cls[64] = {0};
+    GetClassNameW(hwnd, cls, 63);
+    if (wcsstr(cls, L"Chrome_WidgetWin") == NULL) return TRUE;
+    for (int i = 0; i < g_pipPrevCount; i++) {
+        if (g_pipPrevSnap[i] == hwnd) return TRUE;
+    }
+    g_pipHwnd = hwnd;
+    return FALSE;
+}
+
+static void nm_apply_pip_attributes(uint32_t accentArgb) {
+    if (!g_pipHwnd || !IsWindow(g_pipHwnd)) return;
+    COLORREF brd = nm_argb_to_colorref(accentArgb);
+    COLORREF cap = RGB(6, 10, 18);
+    BOOL dark = TRUE;
+    DwmSetWindowAttribute(g_pipHwnd, DWMWA_USE_IMMERSIVE_DARK_MODE, &dark, sizeof(dark));
+    DwmSetWindowAttribute(g_pipHwnd, DWMWA_BORDER_COLOR, &brd, sizeof(brd));
+    DwmSetWindowAttribute(g_pipHwnd, DWMWA_CAPTION_COLOR, &cap, sizeof(cap));
+
+    LONG_PTR ex = GetWindowLongPtrW(g_pipHwnd, GWL_EXSTYLE);
+    if (g_pipGhostMode || g_pipAlpha < 252) {
+        LONG_PTR want = ex | WS_EX_LAYERED;
+        if (g_pipGhostMode) want |= WS_EX_TRANSPARENT;
+        else want &= ~WS_EX_TRANSPARENT;
+        SetWindowLongPtrW(g_pipHwnd, GWL_EXSTYLE, want);
+        uint8_t effA = g_pipGhostMode ? (g_pipAlpha > 205 ? 196 : g_pipAlpha) : g_pipAlpha;
+        SetLayeredWindowAttributes(g_pipHwnd, 0, effA, LWA_ALPHA);
+    } else {
+        SetWindowLongPtrW(g_pipHwnd, GWL_EXSTYLE, ex & ~(WS_EX_LAYERED | WS_EX_TRANSPARENT));
+    }
+    SetWindowPos(g_pipHwnd, HWND_TOPMOST, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE | SWP_SHOWWINDOW);
+}
+
+void nm_pip_close(void) {
+    g_pipWaitingSpawn = 0;
+    if (g_pipHwnd && IsWindow(g_pipHwnd)) {
+        LONG_PTR ex = GetWindowLongPtrW(g_pipHwnd, GWL_EXSTYLE);
+        SetWindowLongPtrW(g_pipHwnd, GWL_EXSTYLE, ex & ~(WS_EX_LAYERED | WS_EX_TRANSPARENT));
+        SetWindowPos(g_pipHwnd, HWND_NOTOPMOST, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE);
+        PostMessageW(g_pipHwnd, WM_CLOSE, 0, 0);
+    }
+    g_pipHwnd = NULL;
+    g_pipGhostMode = 0;
+}
+
+void nm_pip_open_url(const char *baseDir, const char *url, uint32_t accentArgb) {
+    /* If a PiP window is already open from our isolated profile, close old one cleanly or reuse */
+    if (g_pipHwnd && IsWindow(g_pipHwnd)) {
+        PostMessageW(g_pipHwnd, WM_CLOSE, 0, 0);
+        g_pipHwnd = NULL;
+    }
+
+    const char *edge1 = "C:\\Program Files (x86)\\Microsoft\\Edge\\Application\\msedge.exe";
+    const char *edge2 = "C:\\Program Files\\Microsoft\\Edge\\Application\\msedge.exe";
+    const char *chrome = "C:\\Program Files\\Google\\Chrome\\Application\\chrome.exe";
+    const char *browser = NULL;
+    if (GetFileAttributesA(edge1) != INVALID_FILE_ATTRIBUTES) browser = edge1;
+    else if (GetFileAttributesA(edge2) != INVALID_FILE_ATTRIBUTES) browser = edge2;
+    else if (GetFileAttributesA(chrome) != INVALID_FILE_ATTRIBUTES) browser = chrome;
+
+    if (!browser) {
+        ShellExecuteA(NULL, "open", url, NULL, NULL, SW_SHOWNORMAL);
+        return;
+    }
+
+    char profDir[560];
+    snprintf(profDir, sizeof(profDir), "%s\\pip_profile", baseDir);
+    CreateDirectoryA(profDir, NULL);
+
+    g_pipPrevCount = 0;
+    EnumWindows(nm_snap_wins_proc, 0);
+
+    int sw = GetSystemMetrics(SM_CXSCREEN);
+    int sh = GetSystemMetrics(SM_CYSCREEN);
+    int pw = 490, ph = 286;
+    int px = sw - pw - 24;
+    int py = sh - ph - 64;
+
+    char cmd[1024];
+    snprintf(cmd, sizeof(cmd),
+        "\"%s\" --user-data-dir=\"%s\" --app=\"%s\" --window-size=%d,%d --window-position=%d,%d",
+        browser, profDir, url, pw, ph, px, py);
+
+    STARTUPINFOA si; PROCESS_INFORMATION pi;
+    memset(&si, 0, sizeof(si)); si.cb = sizeof(si);
+    memset(&pi, 0, sizeof(pi));
+    if (CreateProcessA(NULL, cmd, NULL, NULL, FALSE, 0, NULL, NULL, &si, &pi)) {
+        CloseHandle(pi.hProcess);
+        CloseHandle(pi.hThread);
+        g_pipWaitingSpawn = 1;
+        g_pipSpawnTick = GetTickCount();
+        g_pipGhostMode = 0;
+        g_pipAlpha = 255;
+        g_pipSizePreset = 1;
+    }
+    (void)accentArgb;
+}
+
+void nm_pip_pin_foreground(uint32_t accentArgb) {
+    HWND fg = GetForegroundWindow();
+    if (!fg || !IsWindowVisible(fg)) return;
+    WCHAR cls[64] = {0};
+    GetClassNameW(fg, cls, 63);
+    if (wcscmp(cls, L"Progman") == 0 || wcscmp(cls, L"WorkerW") == 0 ||
+        wcscmp(cls, L"Shell_TrayWnd") == 0 || wcscmp(cls, L"NeuroMeterWidgetCls") == 0 ||
+        wcscmp(cls, L"NeuroMenuCls") == 0 || wcscmp(cls, L"NeuroStartCls") == 0 ||
+        wcscmp(cls, L"NeuroPiPBarCls") == 0) {
+        return;
+    }
+    if (g_pipHwnd == fg) {
+        /* Unpin without closing! */
+        LONG_PTR ex = GetWindowLongPtrW(g_pipHwnd, GWL_EXSTYLE);
+        SetWindowLongPtrW(g_pipHwnd, GWL_EXSTYLE, ex & ~(WS_EX_LAYERED | WS_EX_TRANSPARENT));
+        SetWindowPos(g_pipHwnd, HWND_NOTOPMOST, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE);
+        g_pipHwnd = NULL;
+        g_pipGhostMode = 0;
+        return;
+    }
+    g_pipHwnd = fg;
+    g_pipWaitingSpawn = 0;
+    g_pipGhostMode = 0;
+    g_pipAlpha = 255;
+    if (IsZoomed(g_pipHwnd)) ShowWindow(g_pipHwnd, SW_RESTORE);
+    int sw = GetSystemMetrics(SM_CXSCREEN), sh = GetSystemMetrics(SM_CYSCREEN);
+    SetWindowPos(g_pipHwnd, HWND_TOPMOST, sw - 514, sh - 350, 490, 286, SWP_SHOWWINDOW);
+    nm_apply_pip_attributes(accentArgb);
+}
+
+HWND nm_pip_tick(uint32_t accentArgb, RECT *outRect, int *outGhost, uint8_t *outAlpha) {
+    if (g_pipWaitingSpawn) {
+        EnumWindows(nm_detect_new_pip_proc, 0);
+        if (g_pipHwnd) {
+            g_pipWaitingSpawn = 0;
+            int sw = GetSystemMetrics(SM_CXSCREEN), sh = GetSystemMetrics(SM_CYSCREEN);
+            SetWindowPos(g_pipHwnd, HWND_TOPMOST, sw - 514, sh - 350, 490, 286, SWP_SHOWWINDOW);
+            nm_apply_pip_attributes(accentArgb);
+        } else if (GetTickCount() - g_pipSpawnTick > 8000u) {
+            g_pipWaitingSpawn = 0;
+        }
+    }
+    if (g_pipHwnd) {
+        if (!IsWindow(g_pipHwnd) || !IsWindowVisible(g_pipHwnd) || IsIconic(g_pipHwnd)) {
+            if (!IsWindow(g_pipHwnd)) { g_pipHwnd = NULL; return NULL; }
+            return NULL;
+        }
+        SetWindowPos(g_pipHwnd, HWND_TOPMOST, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE);
+        if (outRect) GetWindowRect(g_pipHwnd, outRect);
+        if (outGhost) *outGhost = g_pipGhostMode;
+        if (outAlpha) *outAlpha = g_pipAlpha;
+        return g_pipHwnd;
+    }
+    return NULL;
+}
+
+void nm_pip_toggle_ghost(uint32_t accentArgb) {
+    if (!g_pipHwnd || !IsWindow(g_pipHwnd)) return;
+    g_pipGhostMode = !g_pipGhostMode;
+    nm_apply_pip_attributes(accentArgb);
+}
+
+void nm_pip_cycle_alpha(uint32_t accentArgb) {
+    if (!g_pipHwnd || !IsWindow(g_pipHwnd)) return;
+    if (g_pipAlpha >= 250) g_pipAlpha = 205;
+    else if (g_pipAlpha >= 195) g_pipAlpha = 150;
+    else g_pipAlpha = 255;
+    nm_apply_pip_attributes(accentArgb);
+}
+
+void nm_pip_cycle_size(void) {
+    if (!g_pipHwnd || !IsWindow(g_pipHwnd)) return;
+    g_pipSizePreset = (g_pipSizePreset + 1) % 3;
+    int w = (g_pipSizePreset == 0) ? 384 : ((g_pipSizePreset == 1) ? 490 : 660);
+    int h = (g_pipSizePreset == 0) ? 224 : ((g_pipSizePreset == 1) ? 286 : 382);
+    RECT rc;
+    GetWindowRect(g_pipHwnd, &rc);
+    int sw = GetSystemMetrics(SM_CXSCREEN), sh = GetSystemMetrics(SM_CYSCREEN);
+    int nx = rc.left, ny = rc.top;
+    if (nx + w > sw - 8) nx = sw - w - 8;
+    if (ny + h > sh - 42) ny = sh - h - 42;
+    SetWindowPos(g_pipHwnd, HWND_TOPMOST, nx, ny, w, h, SWP_NOACTIVATE | SWP_SHOWWINDOW);
+}
+
+void nm_pip_move_to(int x, int y) {
+    if (!g_pipHwnd || !IsWindow(g_pipHwnd)) return;
+    SetWindowPos(g_pipHwnd, HWND_TOPMOST, x, y, 0, 0, SWP_NOSIZE | SWP_NOACTIVATE);
+}
+
+/* =========================================================================
+   9. SYSTEM TRAY CONTROLS, QUICK CHORDS (WIN+A/N/B) & RESIDENT APP LIST
+   ========================================================================= */
+int nm_is_internet_online(void) {
+    typedef BOOL (WINAPI *PFN_IGCS)(DWORD*, DWORD);
+    static PFN_IGCS pIGCS = NULL;
+    static int resolved = 0;
+    if (!resolved) {
+        resolved = 1;
+        HMODULE hNet = LoadLibraryA("wininet.dll");
+        if (hNet) pIGCS = (PFN_IGCS)GetProcAddress(hNet, "InternetGetConnectedState");
+    }
+    DWORD flags = 0;
+    if (pIGCS) return pIGCS(&flags, 0) ? 1 : 0;
+    return 1;
+}
+
+void nm_send_win_chord(WORD vk) {
+    INPUT inp[4];
+    memset(inp, 0, sizeof(inp));
+    inp[0].type = INPUT_KEYBOARD; inp[0].ki.wVk = VK_LWIN;
+    inp[1].type = INPUT_KEYBOARD; inp[1].ki.wVk = vk;
+    inp[2].type = INPUT_KEYBOARD; inp[2].ki.wVk = vk;      inp[2].ki.dwFlags = KEYEVENTF_KEYUP;
+    inp[3].type = INPUT_KEYBOARD; inp[3].ki.wVk = VK_LWIN; inp[3].ki.dwFlags = KEYEVENTF_KEYUP;
+    SendInput(4, inp, sizeof(INPUT));
+}
+
+void nm_toggle_volume_mute(int delta) {
+    WORD vk = (delta > 0) ? VK_VOLUME_UP : ((delta < 0) ? VK_VOLUME_DOWN : VK_VOLUME_MUTE);
+    INPUT inp[2];
+    memset(inp, 0, sizeof(inp));
+    inp[0].type = INPUT_KEYBOARD; inp[0].ki.wVk = vk;
+    inp[1].type = INPUT_KEYBOARD; inp[1].ki.wVk = vk; inp[1].ki.dwFlags = KEYEVENTF_KEYUP;
+    SendInput(2, inp, sizeof(INPUT));
+}
+
+typedef struct {
+    HWND  *hwnds;
+    WCHAR (*names)[64];
+    WCHAR (*paths)[MAX_PATH];
+    DWORD  pids[24];
+    int    count;
+    int    maxItems;
+} TrayAppCtx;
+
+static BOOL CALLBACK nm_enum_tray_apps_proc(HWND hwnd, LPARAM lParam) {
+    TrayAppCtx *ctx = (TrayAppCtx*)lParam;
+    if (ctx->count >= ctx->maxItems) return FALSE;
+    DWORD pid = 0;
+    GetWindowThreadProcessId(hwnd, &pid);
+    if (!pid || pid == GetCurrentProcessId()) return TRUE;
+
+    for (int i = 0; i < ctx->count; i++) {
+        if (ctx->pids[i] == pid) return TRUE;
+    }
+
+    WCHAR cls[64] = {0};
+    GetClassNameW(hwnd, cls, 63);
+    if (wcscmp(cls, L"Shell_TrayWnd") == 0 || wcscmp(cls, L"Progman") == 0 ||
+        wcscmp(cls, L"WorkerW") == 0 || wcscmp(cls, L"NeuroMeterWidgetCls") == 0 ||
+        wcscmp(cls, L"NeuroUniverseCls") == 0 || wcscmp(cls, L"NeuroMenuCls") == 0 ||
+        wcscmp(cls, L"NeuroStartCls") == 0 || wcscmp(cls, L"NeuroStudioCls") == 0 ||
+        wcscmp(cls, L"IME") == 0 || wcscmp(cls, L"MSCTFIME UI") == 0 ||
+        wcscmp(cls, L"tooltips_class32") == 0) {
+        return TRUE;
+    }
+
+    typedef BOOL (WINAPI *PFN_QFPIN)(HANDLE, DWORD, LPWSTR, PDWORD);
+    static PFN_QFPIN pQ = NULL;
+    static int qInit = 0;
+    if (!qInit) {
+        qInit = 1;
+        HMODULE hK = GetModuleHandleW(L"kernel32.dll");
+        if (hK) pQ = (PFN_QFPIN)GetProcAddress(hK, "QueryFullProcessImageNameW");
+    }
+    if (!pQ) return TRUE;
+
+    HANDLE hProc = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, FALSE, pid);
+    if (!hProc) return TRUE;
+    WCHAR exe[MAX_PATH] = {0};
+    DWORD cap = MAX_PATH;
+    BOOL ok = pQ(hProc, 0, exe, &cap);
+    CloseHandle(hProc);
+    if (!ok || !exe[0]) return TRUE;
+
+    /* Skip core OS background hosts so menu stays clean with real user & tray apps */
+    WCHAR low[MAX_PATH];
+    wcsncpy(low, exe, MAX_PATH - 1); low[MAX_PATH - 1] = 0; _wcslwr(low);
+    if (wcsstr(low, L"\\windows\\system32\\") || wcsstr(low, L"\\windows\\systemapps\\") ||
+        wcsstr(low, L"\\windows\\immersivecontrolpanel\\") || wcsstr(low, L"\\searchhost.exe") ||
+        wcsstr(low, L"\\shellexperiencehost.exe") || wcsstr(low, L"\\startmenuexperiencehost.exe") ||
+        wcsstr(low, L"\\textinputhost.exe") || wcsstr(low, L"\\widgetservice.exe")) {
+        return TRUE;
+    }
+
+    /* Require either a visible window OR a real titled window / tray icon owner */
+    int len = GetWindowTextLengthW(hwnd);
+    if (!IsWindowVisible(hwnd) && len == 0 && !wcsstr(low, L"discord") &&
+        !wcsstr(low, L"steam") && !wcsstr(low, L"battle.net") && !wcsstr(low, L"neuroamp") &&
+        !wcsstr(low, L"onedrive") && !wcsstr(low, L"obs") && !wcsstr(low, L"nvidia")) {
+        return TRUE;
+    }
+
+    const WCHAR *base = wcsrchr(exe, L'\\');
+    base = base ? (base + 1) : exe;
+    WCHAR disp[64];
+    wcsncpy(disp, base, 63); disp[63] = 0;
+    WCHAR *dot = wcsrchr(disp, L'.');
+    if (dot) *dot = 0;
+    if (!disp[0]) return TRUE;
+
+    int idx = ctx->count++;
+    ctx->pids[idx] = pid;
+    ctx->hwnds[idx] = hwnd;
+    wcsncpy(ctx->names[idx], disp, 63); ctx->names[idx][63] = 0;
+    if (ctx->paths) {
+        wcsncpy(ctx->paths[idx], exe, MAX_PATH - 1);
+        ctx->paths[idx][MAX_PATH - 1] = 0;
+    }
+    return TRUE;
+}
+
+int nm_collect_tray_apps(HWND *outHwnds, WCHAR outNames[][64], WCHAR outPaths[][MAX_PATH], int maxItems) {
+    if (maxItems > 24) maxItems = 24;
+    TrayAppCtx ctx;
+    memset(&ctx, 0, sizeof(ctx));
+    ctx.hwnds = outHwnds;
+    ctx.names = outNames;
+    ctx.paths = outPaths;
+    ctx.maxItems = maxItems;
+    EnumWindows(nm_enum_tray_apps_proc, (LPARAM)&ctx);
+    return ctx.count;
+}
+
+void nm_send_desktop_switch(int steps) {
+    if (steps == 0) return;
+    int cnt = (steps < 0) ? -steps : steps;
+    if (cnt > 4) cnt = 4;
+    WORD dirVk = (steps > 0) ? VK_RIGHT : VK_LEFT;
+    for (int s = 0; s < cnt; s++) {
+        INPUT inp[6];
+        memset(inp, 0, sizeof(inp));
+        inp[0].type = INPUT_KEYBOARD; inp[0].ki.wVk = VK_LCONTROL;
+        inp[1].type = INPUT_KEYBOARD; inp[1].ki.wVk = VK_LWIN;
+        inp[2].type = INPUT_KEYBOARD; inp[2].ki.wVk = dirVk;
+        inp[3].type = INPUT_KEYBOARD; inp[3].ki.wVk = dirVk;       inp[3].ki.dwFlags = KEYEVENTF_KEYUP;
+        inp[4].type = INPUT_KEYBOARD; inp[4].ki.wVk = VK_LWIN;     inp[4].ki.dwFlags = KEYEVENTF_KEYUP;
+        inp[5].type = INPUT_KEYBOARD; inp[5].ki.wVk = VK_LCONTROL; inp[5].ki.dwFlags = KEYEVENTF_KEYUP;
+        SendInput(6, inp, sizeof(INPUT));
+        if (s + 1 < cnt) Sleep(45);
+    }
+}
+}

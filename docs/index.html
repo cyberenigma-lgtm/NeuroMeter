@@ -1,0 +1,1056 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>NeuroMeter — Windows 11 Desktop Skin, Theme Studio &amp; 3D Cube (Live Demo)</title>
+<style>
+:root {
+  --bg-desk-1: #040914;
+  --bg-desk-2: #0a1b2e;
+  --panel-bg: rgba(8, 14, 26, 0.86);
+  --panel-solid: #0a111f;
+  --accent: #00f0ff;
+  --accent-soft: rgba(0, 240, 255, 0.22);
+  --secondary: #00ff88;
+  --text: #eefaff;
+  --muted: #84a0b8;
+  --border: rgba(0, 240, 255, 0.58);
+  --radius: 10px;
+  --font: "Consolas", "Cascadia Mono", ui-monospace, monospace;
+}
+
+body.theme-glass {
+  --bg-desk-1: #0c1424;
+  --bg-desk-2: #1f3354;
+  --panel-bg: rgba(24, 34, 52, 0.56);
+  --panel-solid: rgba(20, 30, 48, 0.88);
+  --accent: #7dd3fc;
+  --accent-soft: rgba(125, 211, 252, 0.22);
+  --secondary: #a5b4fc;
+  --text: #f8fafc;
+  --muted: #cbd5e1;
+  --border: rgba(255, 255, 255, 0.34);
+  --radius: 16px;
+  --font: "Segoe UI", system-ui, -apple-system, sans-serif;
+}
+
+body.theme-gold {
+  --bg-desk-1: #070604;
+  --bg-desk-2: #1c1507;
+  --panel-bg: rgba(14, 11, 6, 0.90);
+  --panel-solid: #110d06;
+  --accent: #ffd166;
+  --accent-soft: rgba(255, 209, 102, 0.20);
+  --secondary: #ff8c42;
+  --text: #fff9eb;
+  --muted: #b8a37e;
+  --border: rgba(255, 209, 102, 0.62);
+  --radius: 8px;
+  --font: "Consolas", "Segoe UI", sans-serif;
+}
+
+* { box-sizing: border-box; user-select: none; }
+html, body {
+  margin: 0; padding: 0; width: 100%; height: 100%;
+  overflow: hidden; background: var(--bg-desk-1);
+  color: var(--text); font-family: var(--font);
+}
+
+/* Desktop Canvas & Optional Textures */
+#desktop {
+  position: relative; width: 100%; height: 100%;
+  background:
+    radial-gradient(circle at 72% 24%, var(--accent-soft), transparent 46%),
+    radial-gradient(circle at 22% 76%, rgba(0, 255, 136, 0.10), transparent 42%),
+    linear-gradient(135deg, var(--bg-desk-1) 0%, var(--bg-desk-2) 100%);
+  transition: opacity 0.25s ease, transform 0.25s ease;
+}
+#bg-stars {
+  position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none;
+}
+.tex-overlay {
+  position: absolute; inset: 0; pointer-events: none; opacity: 0.45;
+}
+body.tex-scanlines .tex-overlay {
+  background: repeating-linear-gradient(0deg, rgba(0,0,0,0.34) 0 1px, transparent 1px 4px);
+}
+body.tex-carbon .tex-overlay {
+  background:
+    linear-gradient(45deg, rgba(255,255,255,0.04) 25%, transparent 25%),
+    linear-gradient(-45deg, rgba(0,0,0,0.32) 25%, transparent 25%);
+  background-size: 8px 8px;
+}
+body.tex-hex .tex-overlay {
+  background-image:
+    linear-gradient(to right, var(--accent-soft) 1px, transparent 1px),
+    linear-gradient(to bottom, var(--accent-soft) 1px, transparent 1px);
+  background-size: 28px 28px;
+  opacity: 0.26;
+}
+
+/* Widget surface textures */
+.widget-panel, .app-window, .studio-panel, .popup-menu {
+  background: var(--panel-bg);
+  border: 1.5px solid var(--border);
+  border-radius: var(--radius);
+  box-shadow: 0 12px 34px rgba(0, 0, 0, 0.62), 0 0 16px var(--accent-soft);
+  backdrop-filter: blur(14px);
+  -webkit-backdrop-filter: blur(14px);
+}
+body.tex-scanlines .widget-panel, body.tex-scanlines .app-window {
+  background-image: repeating-linear-gradient(0deg, rgba(255,255,255,0.03) 0 1px, transparent 1px 4px);
+}
+body.tex-carbon .widget-panel, body.tex-carbon .app-window {
+  background-image:
+    linear-gradient(45deg, rgba(255,255,255,0.04) 25%, transparent 25%),
+    linear-gradient(-45deg, rgba(0,0,0,0.28) 25%, transparent 25%);
+  background-size: 8px 8px;
+}
+body.tex-hex .widget-panel, body.tex-hex .app-window {
+  background-image:
+    linear-gradient(to right, rgba(255,255,255,0.05) 1px, transparent 1px),
+    linear-gradient(to bottom, rgba(255,255,255,0.05) 1px, transparent 1px);
+  background-size: 18px 18px;
+}
+
+/* Rainmeter-style Widgets */
+.widget-panel {
+  position: absolute; padding: 12px 14px; min-width: 240px; z-index: 10;
+  transition: box-shadow 0.18s ease, border-color 0.18s ease;
+}
+body.edit-mode .widget-panel {
+  outline: 2px dashed #ffd166;
+  outline-offset: 4px;
+  cursor: move;
+}
+body.edit-mode .widget-panel::after {
+  content: "🔓 ARRASTRAR";
+  position: absolute; top: -11px; right: 10px;
+  background: #ffd166; color: #050810; font-size: 9px; font-weight: 700;
+  padding: 1px 6px; border-radius: 4px;
+}
+.w-hdr {
+  display: flex; justify-content: space-between; align-items: center;
+  font-size: 11px; font-weight: 700; letter-spacing: 0.7px; color: var(--accent);
+  margin-bottom: 8px; cursor: grab;
+}
+.w-hdr:active { cursor: grabbing; }
+.w-badge { font-size: 10px; color: var(--secondary); opacity: 0.9; }
+.clock-time { font-size: 36px; font-weight: 700; letter-spacing: 2px; line-height: 1.05; }
+.clock-date { font-size: 11px; color: var(--muted); margin-top: 4px; }
+
+.stat-row { margin-bottom: 8px; }
+.stat-lbl { display: flex; justify-content: space-between; font-size: 11px; margin-bottom: 3px; }
+.bar-track {
+  height: 8px; border-radius: 4px; background: rgba(255,255,255,0.08); overflow: hidden;
+}
+.bar-fill {
+  height: 100%; border-radius: 4px;
+  background: linear-gradient(90deg, var(--accent), var(--secondary));
+  transition: width 0.35s ease;
+}
+
+.launch-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 7px; }
+.nm-btn {
+  background: var(--accent-soft); border: 1px solid var(--border); color: var(--text);
+  border-radius: 6px; padding: 7px 9px; font-family: inherit; font-size: 11px;
+  font-weight: 600; cursor: pointer; transition: transform 0.12s ease, background 0.15s ease;
+  text-align: center;
+}
+.nm-btn:hover { background: var(--accent); color: #040810; transform: translateY(-1px); }
+.nm-btn.active { background: var(--accent); color: #040810; }
+
+/* Draggable Desktop Windows with Soft Gelatin / Compiz Wobble */
+.app-window {
+  position: absolute; width: 470px; z-index: 30;
+  display: flex; flex-direction: column; overflow: hidden;
+  transform-origin: center bottom;
+  transition: opacity 0.26s ease, transform 0.32s cubic-bezier(0.22, 1.28, 0.36, 1), filter 0.2s ease;
+}
+.app-window.hidden-win { display: none; }
+.app-window.magic-lamp {
+  opacity: 0;
+  transform: translate(0, 280px) scaleX(0.18) scaleY(0.08) skewX(18deg);
+  filter: blur(3px);
+}
+.app-window.wobble-drag {
+  transition: none;
+}
+.win-bar {
+  display: flex; align-items: center; justify-content: space-between;
+  padding: 9px 12px; border-bottom: 1px solid var(--border);
+  background: rgba(0, 0, 0, 0.28); cursor: grab;
+}
+.win-bar:active { cursor: grabbing; }
+.win-title { font-size: 12px; font-weight: 700; color: var(--accent); }
+.win-ctrls { display: flex; gap: 6px; }
+.win-ctrl {
+  width: 22px; height: 22px; border-radius: 5px; border: 1px solid var(--border);
+  background: rgba(255,255,255,0.06); color: var(--text); font-size: 11px;
+  cursor: pointer; display: grid; place-items: center;
+}
+.win-ctrl:hover { background: var(--accent); color: #040810; }
+.win-body { padding: 14px; font-size: 12px; line-height: 1.5; }
+
+/* NeuroAMP mini deck */
+.amp-lcd {
+  background: #03070b; border: 1px solid var(--border); border-radius: 7px;
+  padding: 10px; margin-bottom: 10px;
+}
+.amp-track { color: var(--secondary); font-weight: 700; font-size: 12px; margin-bottom: 6px; }
+.amp-eq { display: flex; align-items: flex-end; gap: 3px; height: 34px; }
+.amp-bar { flex: 1; background: linear-gradient(180deg, var(--secondary), var(--accent)); border-radius: 2px; transition: height 0.09s linear; }
+
+/* Terminal */
+.term-box {
+  background: #02050a; border: 1px solid var(--border); border-radius: 7px;
+  padding: 10px; font-size: 11.5px; color: #a7f3d0; min-height: 150px;
+}
+.term-line { margin-bottom: 4px; }
+.term-cmd { color: var(--accent); }
+
+/* Theme Studio */
+.studio-sec { margin-bottom: 12px; }
+.studio-lbl { font-size: 10.5px; font-weight: 700; color: var(--accent); margin-bottom: 6px; letter-spacing: 0.6px; }
+.btn-row { display: flex; flex-wrap: wrap; gap: 6px; }
+
+/* Desktop Watermark Hint (Interactive Toggleable Demo Badge) */
+.os-badge {
+  position: absolute; right: 16px; bottom: 52px; z-index: 6;
+  font-size: 11px; color: rgba(255,255,255,0.45); pointer-events: none;
+  padding: 4px 8px; border-radius: 4px;
+}
+body.hide-wm .os-badge { opacity: 0; }
+
+/* Top hint pill */
+.demo-pill {
+  position: absolute; top: 12px; left: 50%; transform: translateX(-50%);
+  z-index: 20; padding: 6px 14px; font-size: 11px; border-radius: 999px;
+  background: var(--panel-bg); border: 1px solid var(--border); color: var(--text);
+  box-shadow: 0 4px 18px rgba(0,0,0,0.45); pointer-events: none; white-space: nowrap;
+}
+.demo-pill strong { color: var(--accent); }
+
+/* NeuroBar Bottom AppBar */
+#neurobar {
+  position: fixed; left: 0; right: 0; bottom: 0; height: 40px; z-index: 100;
+  display: flex; align-items: center; justify-content: space-between; gap: 8px;
+  padding: 4px 8px;
+  background: var(--panel-bg); border-top: 1.5px solid var(--border);
+  backdrop-filter: blur(16px);
+}
+.nb-left, .nb-tasks, .nb-tray { display: flex; align-items: center; gap: 5px; }
+.nb-tasks { flex: 1; overflow: hidden; padding: 0 6px; }
+.nb-btn {
+  height: 30px; padding: 0 11px; border-radius: 6px; border: 1px solid var(--border);
+  background: rgba(255,255,255,0.06); color: var(--text); font-family: inherit;
+  font-size: 11px; font-weight: 700; cursor: pointer; display: inline-flex;
+  align-items: center; gap: 5px; white-space: nowrap;
+  transition: background 0.14s ease, transform 0.1s ease;
+}
+.nb-btn:hover, .nb-btn.lit { background: var(--accent); color: #040810; }
+.nb-start { background: var(--accent-soft); color: var(--accent); }
+.nb-task {
+  height: 30px; max-width: 175px; padding: 0 10px; border-radius: 6px;
+  border: 1px solid var(--border); background: rgba(255,255,255,0.05);
+  color: var(--text); font-family: inherit; font-size: 11px; cursor: pointer;
+  display: inline-flex; align-items: center; gap: 6px; white-space: nowrap;
+  border-bottom: 2px solid transparent;
+}
+.nb-task.focused { background: var(--accent-soft); border-bottom-color: var(--accent); font-weight: 700; }
+.nb-task.minimized { opacity: 0.62; }
+
+.tray-pill {
+  height: 30px; padding: 0 8px; border-radius: 6px; border: 1px solid rgba(255,255,255,0.12);
+  background: rgba(255,255,255,0.05); color: var(--text); font-family: inherit;
+  font-size: 11px; cursor: pointer; display: inline-flex; align-items: center; gap: 5px;
+}
+.tray-pill:hover { background: var(--accent-soft); border-color: var(--border); }
+.tray-clock { color: var(--accent); font-weight: 700; padding: 0 10px; }
+
+/* Popups (Start, Entorno, Tray, Notifs) */
+.popup-menu {
+  position: fixed; bottom: 48px; z-index: 120; padding: 10px; min-width: 240px;
+  display: none; flex-direction: column; gap: 5px;
+}
+.popup-menu.open { display: flex; }
+.pop-hdr {
+  font-size: 10.5px; font-weight: 700; color: var(--accent);
+  padding: 2px 6px 6px; border-bottom: 1px solid var(--border); margin-bottom: 3px;
+}
+.pop-item {
+  width: 100%; text-align: left; background: transparent; border: 1px solid transparent;
+  color: var(--text); font-family: inherit; font-size: 11.5px; padding: 7px 9px;
+  border-radius: 6px; cursor: pointer;
+}
+.pop-item:hover { background: var(--accent-soft); border-color: var(--border); }
+
+/* 3D Cube + Skydome Vault Overlay */
+#cube-overlay {
+  position: fixed; inset: 0; z-index: 200; display: none; flex-direction: column;
+  align-items: center; justify-content: center;
+  background: radial-gradient(circle at center, #0e1e3f 0%, #050914 68%, #020409 100%);
+  perspective: 1200px; overflow: hidden;
+}
+#cube-overlay.active { display: flex; }
+#skydome-canvas { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; }
+.cube-scene {
+  width: 440px; height: 260px; position: relative;
+  transform-style: preserve-3d;
+  transition: transform 0.14s ease-out;
+  cursor: grab;
+}
+.cube-scene:active { cursor: grabbing; }
+.cube-face {
+  position: absolute; inset: 0; border: 2px solid var(--accent);
+  border-radius: 8px; backface-visibility: hidden;
+  background: rgba(8, 16, 32, 0.90);
+  box-shadow: 0 0 36px var(--accent-soft), inset 0 0 40px rgba(0, 240, 255, 0.08);
+  padding: 18px; display: flex; flex-direction: column; justify-content: space-between;
+  cursor: pointer;
+}
+.cube-face:hover { border-color: var(--secondary); box-shadow: 0 0 42px rgba(0, 255, 136, 0.35); }
+.cube-face-0 { transform: rotateY(0deg) translateZ(220px); }
+.cube-face-1 { transform: rotateY(90deg) translateZ(220px); }
+.cube-face-2 { transform: rotateY(180deg) translateZ(220px); }
+.cube-face-3 { transform: rotateY(-90deg) translateZ(220px); }
+.cf-title { font-size: 20px; font-weight: 700; color: var(--accent); }
+.cf-sub { font-size: 11px; color: var(--muted); }
+.cf-mini {
+  display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin: 10px 0; flex: 1;
+}
+.cf-card {
+  border: 1px solid var(--border); border-radius: 6px; padding: 8px;
+  background: rgba(255,255,255,0.04); font-size: 11px;
+}
+.cube-hud {
+  position: fixed; bottom: 24px; z-index: 210; padding: 8px 16px; border-radius: 8px;
+  background: var(--panel-bg); border: 1.5px solid var(--accent); font-size: 11.5px;
+  text-align: center; box-shadow: 0 8px 28px rgba(0,0,0,0.65);
+}
+
+/* Toast Notification */
+#toast {
+  position: fixed; right: 14px; bottom: 52px; z-index: 150;
+  padding: 8px 14px; border-radius: 7px; font-size: 11.5px; font-weight: 600;
+  background: var(--panel-solid); border: 1.5px solid var(--accent); color: var(--text);
+  opacity: 0; transform: translateY(10px); pointer-events: none;
+  transition: opacity 0.2s ease, transform 0.2s ease;
+}
+#toast.show { opacity: 1; transform: translateY(0); }
+</style>
+</head>
+<body class="hide-wm">
+
+<div id="desktop">
+  <canvas id="bg-stars"></canvas>
+  <div class="tex-overlay"></div>
+
+  <div class="demo-pill">
+    <strong>NeuroMeter Live Demo</strong> — Escritorio <span id="pill-desk">1/4</span> ·
+    Usa <strong>Ctrl + Rueda</strong> para Cubo 3D · Arrasta widgets/ventanas · Prueba <strong>Theme Studio</strong>
+  </div>
+
+  <!-- Rainmeter Widget 1: Clock -->
+  <div class="widget-panel" id="w-clock" data-widget="w-clock" style="top: 56px; right: 24px; width: 280px;">
+    <div class="w-hdr"><span>NOX // CHRONO UNIT</span><span class="w-badge">CLOCK</span></div>
+    <div class="clock-time" id="w-clock-time">00:00:00</div>
+    <div class="clock-date" id="w-clock-date">--/--/----</div>
+  </div>
+
+  <!-- Rainmeter Widget 2: System Telemetry -->
+  <div class="widget-panel" id="w-sys" data-widget="w-sys" style="top: 192px; right: 24px; width: 280px;">
+    <div class="w-hdr"><span>TELEMETRÍA NÚCLEO</span><span class="w-badge">SYSTEM</span></div>
+    <div class="stat-row">
+      <div class="stat-lbl"><span>CPU KERNEL</span><span id="lbl-cpu">12%</span></div>
+      <div class="bar-track"><div class="bar-fill" id="bar-cpu" style="width: 12%;"></div></div>
+    </div>
+    <div class="stat-row">
+      <div class="stat-lbl"><span>MEMORIA RAM</span><span id="lbl-ram">42%</span></div>
+      <div class="bar-track"><div class="bar-fill" id="bar-ram" style="width: 42%;"></div></div>
+    </div>
+    <div class="stat-row" style="margin-bottom: 0;">
+      <div class="stat-lbl"><span>DISCO NVMe C:\</span><span id="lbl-disk">48%</span></div>
+      <div class="bar-track"><div class="bar-fill" id="bar-disk" style="width: 48%;"></div></div>
+    </div>
+  </div>
+
+  <!-- Rainmeter Widget 3: Quick Launcher -->
+  <div class="widget-panel" id="w-launch" data-widget="w-launch" style="top: 368px; right: 24px; width: 280px;">
+    <div class="w-hdr"><span>QUICK LAUNCHER</span><span class="w-badge">RAINMETER</span></div>
+    <div class="launch-grid">
+      <button class="nm-btn" data-open="win-amp">🎵 NeuroAMP 2.91</button>
+      <button class="nm-btn" data-open="win-studio">🛠 Theme Studio</button>
+      <button class="nm-btn" data-open="win-term">💻 Terminal UPL+</button>
+      <button class="nm-btn" id="btn-w-cube">🧊 Cubo 3D</button>
+    </div>
+  </div>
+
+  <!-- Window 1: Theme Studio -->
+  <div class="app-window" id="win-studio" data-win="win-studio" style="top: 58px; left: 28px; width: 470px;">
+    <div class="win-bar">
+      <span class="win-title">🛠 THEME STUDIO — EDITOR VISUAL</span>
+      <div class="win-ctrls">
+        <button class="win-ctrl" data-min="win-studio" title="Minimizar (Lámpara Mágica)">—</button>
+        <button class="win-ctrl" data-close="win-studio" title="Cerrar">✕</button>
+      </div>
+    </div>
+    <div class="win-body">
+      <div class="studio-sec">
+        <div class="studio-lbl">ESTILO VISUAL DEL ENTORNO:</div>
+        <div class="btn-row">
+          <button class="nm-btn active" data-set-theme="cyber">⚡ CYBER (Neón)</button>
+          <button class="nm-btn" data-set-theme="glass">🪟 GLASS (Cristal)</button>
+          <button class="nm-btn" data-set-theme="gold">👑 GOLD (Dorado)</button>
+        </div>
+      </div>
+      <div class="studio-sec">
+        <div class="studio-lbl">TEXTURAS EN TIEMPO REAL:</div>
+        <div class="btn-row">
+          <button class="nm-btn active" data-set-tex="none">Sólida</button>
+          <button class="nm-btn" data-set-tex="scanlines">Scanlines</button>
+          <button class="nm-btn" data-set-tex="carbon">Fibra Carbono</button>
+          <button class="nm-btn" data-set-tex="hex">HexGrid</button>
+        </div>
+      </div>
+      <div class="studio-sec">
+        <div class="studio-lbl">WIDGETS RAINMETER Y CUBO 3D:</div>
+        <div class="btn-row">
+          <button class="nm-btn" id="btn-edit-widgets">🔓 Mover Widgets</button>
+          <button class="nm-btn" id="btn-reset-widgets">↺ Reset Posiciones</button>
+          <button class="nm-btn" id="btn-studio-cube">🧊 Cubo 3D + Bóveda</button>
+          <button class="nm-btn" id="btn-toggle-wm">🚫 Marca Win11</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Window 2: NeuroAMP 2.91 -->
+  <div class="app-window" id="win-amp" data-win="win-amp" style="top: 86px; left: 530px; width: 390px;">
+    <div class="win-bar">
+      <span class="win-title">🎵 NeuroAMP 2.91 // SHOUTcast Deck</span>
+      <div class="win-ctrls">
+        <button class="win-ctrl" data-min="win-amp" title="Minimizar">—</button>
+        <button class="win-ctrl" data-close="win-amp" title="Cerrar">✕</button>
+      </div>
+    </div>
+    <div class="win-body">
+      <div class="amp-lcd">
+        <div class="amp-track" id="amp-track">▶ NOXFERION — Cyber Horizon Mix.mp3</div>
+        <div class="amp-eq" id="amp-eq"></div>
+      </div>
+      <div class="btn-row">
+        <button class="nm-btn active" id="amp-play">▶ Play / Pausa</button>
+        <button class="nm-btn" id="amp-next">⏭ Siguiente</button>
+        <button class="nm-btn" id="amp-radio">📡 Radio Live ON</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Window 3: Terminal UPL+ -->
+  <div class="app-window hidden-win" id="win-term" data-win="win-term" style="top: 330px; left: 96px; width: 490px;">
+    <div class="win-bar">
+      <span class="win-title">💻 Terminal UPL+ // Native C99 Toolchain</span>
+      <div class="win-ctrls">
+        <button class="win-ctrl" data-min="win-term" title="Minimizar">—</button>
+        <button class="win-ctrl" data-close="win-term" title="Cerrar">✕</button>
+      </div>
+    </div>
+    <div class="win-body">
+      <div class="term-box">
+        <div class="term-line"><span class="term-cmd">PS C:\NeuroMeter&gt;</span> build.bat</div>
+        <div class="term-line">[1/3] Transpilando src\neurometer_shell.upl con uplc.exe... [OK]</div>
+        <div class="term-line">[2/3] Transpilando src\neurometer_core.upl con uplc.exe... [OK]</div>
+        <div class="term-line">[3/3] Compilando bin\neurometer.exe (-Os -s C99 Win32)... [OK] 671.5 KB</div>
+        <div class="term-line" style="color: var(--accent);">✔ 0 errores · Motor nativo listo · GitHub Pages Live Simulation</div>
+      </div>
+    </div>
+  </div>
+
+  <div class="os-badge">Windows 11 Insider Preview — Copia de evaluación</div>
+</div>
+
+<!-- Popups -->
+<div class="popup-menu" id="pop-start" style="left: 8px; min-width: 265px;">
+  <div class="pop-hdr">⚡ NEURO OS // INICIO RÁPIDO</div>
+  <button class="pop-item" data-open="win-studio">🛠 Theme Studio (Colores y Texturas)</button>
+  <button class="pop-item" data-open="win-amp">🎵 NeuroAMP 2.91 Studio</button>
+  <button class="pop-item" data-open="win-term">💻 Terminal UPL+ &amp; Compilador</button>
+  <button class="pop-item" id="start-cube">🧊 Activar Cubo 3D (Ctrl+Rueda)</button>
+  <button class="pop-item" id="start-edit">🔓 Modo Mover Widgets</button>
+</div>
+
+<div class="popup-menu" id="pop-env" style="left: 112px; min-width: 270px;">
+  <div class="pop-hdr">☰ ENTORNO Y EFECTOS</div>
+  <button class="pop-item" data-set-theme="cyber">⚡ Tema CYBER (Neón Cian)</button>
+  <button class="pop-item" data-set-theme="glass">🪟 Tema GLASS (Cristal Translúcido)</button>
+  <button class="pop-item" data-set-theme="gold">👑 Tema GOLD (Negro y Dorado)</button>
+  <button class="pop-item" id="env-edit">🔓 Activar/Desactivar Edición Libre</button>
+  <button class="pop-item" id="env-wm">🚫 Mostrar/Ocultar Marca Windows 11</button>
+</div>
+
+<div class="popup-menu" id="pop-tray" style="right: 12px; min-width: 245px;">
+  <div class="pop-hdr">▲ BANDEJA DEL SISTEMA</div>
+  <button class="pop-item" data-open="win-amp">🎵 NeuroAMP (Activo en bandeja)</button>
+  <button class="pop-item" data-open="win-studio">🛠 Theme Studio</button>
+  <button class="pop-item" id="tray-boost">⚡ Optimizar RAM Libre</button>
+</div>
+
+<!-- NeuroBar Bottom Taskbar -->
+<div id="neurobar">
+  <div class="nb-left">
+    <button class="nb-btn nb-start" id="btn-start">⚡ INICIO</button>
+    <button class="nb-btn" id="btn-env">☰ ENTORNO</button>
+    <button class="nb-btn" id="btn-cube">🧊 <span id="lbl-desk">E1/4</span></button>
+  </div>
+  <div class="nb-tasks" id="nb-tasks"></div>
+  <div class="nb-tray">
+    <button class="tray-pill" id="tray-lang" title="Switch language / Cambiar idioma">🌐 ES</button>
+    <button class="tray-pill" id="tray-cpu" title="Clic para optimizar RAM">CPU <span id="nb-cpu">12%</span> · RAM <span id="nb-ram">42%</span></button>
+    <button class="tray-pill" id="tray-arrow" title="Bandeja de apps">▲</button>
+    <button class="tray-pill" id="tray-net" title="Red conectada">🌐</button>
+    <button class="tray-pill" id="tray-vol" title="Rueda para volumen / Clic silencio">🔊 <span id="lbl-vol">75%</span></button>
+    <button class="tray-pill" id="tray-bell" title="Notificaciones">🔔</button>
+    <button class="tray-pill tray-clock" id="tray-clock" title="Calendario y hora">00:00:00</button>
+  </div>
+</div>
+
+<!-- 3D Cube + Skydome Overlay -->
+<div id="cube-overlay">
+  <canvas id="skydome-canvas"></canvas>
+  <div class="cube-scene" id="cube-scene">
+    <div class="cube-face cube-face-0" data-face="0">
+      <div><div class="cf-title">ESCRITORIO 1</div><div class="cf-sub">Entorno Principal · Theme Studio + NeuroAMP</div></div>
+      <div class="cf-mini"><div class="cf-card">🛠 Theme Studio</div><div class="cf-card">🎵 NeuroAMP</div><div class="cf-card">🕒 Chrono Widget</div><div class="cf-card">📊 Telemetría</div></div>
+      <div class="cf-sub">Clic para activar Escritorio 1</div>
+    </div>
+    <div class="cube-face cube-face-1" data-face="1">
+      <div><div class="cf-title">ESCRITORIO 2</div><div class="cf-sub">Espacio Desarrollo UPL+ &amp; Compilación</div></div>
+      <div class="cf-mini"><div class="cf-card">💻 Terminal UPL+</div><div class="cf-card">⚙ GCC C99</div><div class="cf-card">📦 Build 671 KB</div><div class="cf-card">🧩 Skins</div></div>
+      <div class="cf-sub">Clic para activar Escritorio 2</div>
+    </div>
+    <div class="cube-face cube-face-2" data-face="2">
+      <div><div class="cf-title">ESCRITORIO 3</div><div class="cf-sub">Estudio Audio · SHOUTcast Streaming</div></div>
+      <div class="cf-mini"><div class="cf-card">📡 Radio :7777</div><div class="cf-card">🎛 Ecualizador</div><div class="cf-card">▶ Canal Noxferion</div><div class="cf-card">🔊 Mixer</div></div>
+      <div class="cf-sub">Clic para activar Escritorio 3</div>
+    </div>
+    <div class="cube-face cube-face-3" data-face="3">
+      <div><div class="cf-title">ESCRITORIO 4</div><div class="cf-sub">Modo Juego / Monitorización Pura</div></div>
+      <div class="cf-mini"><div class="cf-card">🚀 Game Boost</div><div class="cf-card">🧊 Cubo 3D</div><div class="cf-card">🌌 Bóveda Celeste</div><div class="cf-card">0% CPU Idle</div></div>
+      <div class="cf-sub">Clic para activar Escritorio 4</div>
+    </div>
+  </div>
+  <div class="cube-hud">
+    🧊 <strong>MODO CUBO 3D + BÓVEDA CELESTE</strong> —
+    <strong>Ctrl+Rueda</strong>: Zoom · <strong>Rueda</strong>: Girar Cara · <strong>Arrastrar</strong>: Rotar 3D · <strong>Clic / Enter / Esc</strong>: Volver
+  </div>
+</div>
+
+<div id="toast"></div>
+
+<script>
+(() => {
+  "use strict";
+
+  const $ = (s) => document.querySelector(s);
+  const $$ = (s) => Array.from(document.querySelectorAll(s));
+
+  const state = {
+    lang: (navigator.language || "").toLowerCase().startsWith("es") ? "es" : "en",
+    theme: "cyber",
+    texture: "none",
+    editMode: false,
+    hideWm: true,
+    desktop: 0,
+    volume: 75,
+    muted: false,
+    netOnline: true,
+    ampPlaying: true,
+    ampTrackIdx: 0,
+    zTop: 40,
+    cubeOpen: false,
+    yaw: 0,
+    pitch: -10,
+    zoom: 0
+  };
+
+  const tracks = [
+    "▶ NOXFERION — Cyber Horizon Mix.mp3",
+    "▶ UPL+ Kernel Beats — Neon Pulse.wav",
+    "▶ Rainmeter Nights — Deep Skydome.mp3"
+  ];
+
+  const windowsMeta = [
+    { id: "win-studio", title: "🛠 Theme Studio", open: true, min: false },
+    { id: "win-amp", title: "🎵 NeuroAMP 2.91", open: true, min: false },
+    { id: "win-term", title: "💻 Terminal UPL+", open: false, min: false }
+  ];
+
+  let toastTimer = null;
+  function showToast(msg) {
+    const el = $("#toast");
+    el.textContent = msg;
+    el.classList.add("show");
+    clearTimeout(toastTimer);
+    toastTimer = setTimeout(() => el.classList.remove("show"), 2200);
+  }
+
+  /* 1. Theme & Texture Engine */
+  function setTheme(name) {
+    state.theme = name;
+    document.body.classList.remove("theme-glass", "theme-gold");
+    if (name === "glass") document.body.classList.add("theme-glass");
+    if (name === "gold") document.body.classList.add("theme-gold");
+    $$("[data-set-theme]").forEach((b) => b.classList.toggle("active", b.dataset.setTheme === name));
+    showToast("Tema aplicado: " + name.toUpperCase());
+  }
+
+  function setTexture(tex) {
+    state.texture = tex;
+    document.body.classList.remove("tex-scanlines", "tex-carbon", "tex-hex");
+    if (tex !== "none") document.body.classList.add("tex-" + tex);
+    $$("[data-set-tex]").forEach((b) => b.classList.toggle("active", b.dataset.setTex === tex));
+    showToast("Textura: " + tex.toUpperCase());
+  }
+
+  function toggleEditMode(force) {
+    state.editMode = (typeof force === "boolean") ? force : !state.editMode;
+    document.body.classList.toggle("edit-mode", state.editMode);
+    $("#btn-edit-widgets").classList.toggle("active", state.editMode);
+    applyLang();
+    showToast(state.editMode
+      ? (state.lang === "en" ? "Free edit active: drag any widget" : "Edición libre activa: arrastra cualquier widget")
+      : (state.lang === "en" ? "Positions saved in localStorage" : "Posiciones guardadas en localStorage"));
+  }
+
+  /* 2. Widgets Dragging + localStorage Persistence */
+  function loadWidgetPositions() {
+    try {
+      const saved = JSON.parse(localStorage.getItem("neurometer_widgets_pos") || "{}");
+      $$(".widget-panel").forEach((w) => {
+        const p = saved[w.dataset.widget];
+        if (p && typeof p.left === "number" && typeof p.top === "number") {
+          w.style.left = p.left + "px";
+          w.style.top = p.top + "px";
+          w.style.right = "auto";
+        }
+      });
+    } catch (_) {}
+  }
+
+  function saveWidgetPosition(w) {
+    try {
+      const saved = JSON.parse(localStorage.getItem("neurometer_widgets_pos") || "{}");
+      saved[w.dataset.widget] = { left: w.offsetLeft, top: w.offsetTop };
+      localStorage.setItem("neurometer_widgets_pos", JSON.stringify(saved));
+    } catch (_) {}
+  }
+
+  $$(".widget-panel").forEach((w) => {
+    let dragging = false, sx = 0, sy = 0, ox = 0, oy = 0;
+    const startDrag = (e) => {
+      if (e.target.closest("button")) return;
+      if (!state.editMode && !e.target.closest(".w-hdr")) return;
+      dragging = true;
+      sx = e.clientX; sy = e.clientY;
+      ox = w.offsetLeft; oy = w.offsetTop;
+      w.style.right = "auto";
+      w.style.zIndex = ++state.zTop;
+    };
+    w.addEventListener("pointerdown", startDrag);
+    window.addEventListener("pointermove", (e) => {
+      if (!dragging) return;
+      const nx = Math.max(8, Math.min(window.innerWidth - w.offsetWidth - 8, ox + (e.clientX - sx)));
+      const ny = Math.max(8, Math.min(window.innerHeight - w.offsetHeight - 48, oy + (e.clientY - sy)));
+      w.style.left = nx + "px";
+      w.style.top = ny + "px";
+    });
+    window.addEventListener("pointerup", () => {
+      if (!dragging) return;
+      dragging = false;
+      saveWidgetPosition(w);
+    });
+  });
+
+  $("#btn-reset-widgets").addEventListener("click", () => {
+    try { localStorage.removeItem("neurometer_widgets_pos"); } catch (_) {}
+    $("#w-clock").style.cssText = "top: 56px; right: 24px; width: 280px;";
+    $("#w-sys").style.cssText = "top: 192px; right: 24px; width: 280px;";
+    $("#w-launch").style.cssText = "top: 368px; right: 24px; width: 280px;";
+    showToast("Widgets restaurados");
+  });
+
+  /* 3. Desktop Windows + Magic Lamp Minimize + Soft Gelatin Inertia Drag */
+  function renderTaskbarTabs() {
+    const host = $("#nb-tasks");
+    host.textContent = "";
+    windowsMeta.forEach((wm) => {
+      if (!wm.open) return;
+      const btn = document.createElement("button");
+      btn.className = "nb-task" + (wm.min ? " minimized" : " focused");
+      btn.textContent = wm.title;
+      btn.addEventListener("click", () => {
+        if (wm.min) restoreWindow(wm.id);
+        else minimizeWindow(wm.id);
+      });
+      host.appendChild(btn);
+    });
+  }
+
+  function focusWindow(id) {
+    const el = $("#" + id);
+    if (!el) return;
+    const wm = windowsMeta.find((x) => x.id === id);
+    if (wm) { wm.open = true; wm.min = false; }
+    el.classList.remove("hidden-win", "magic-lamp");
+    el.style.zIndex = ++state.zTop;
+    renderTaskbarTabs();
+  }
+
+  function minimizeWindow(id) {
+    const el = $("#" + id);
+    const wm = windowsMeta.find((x) => x.id === id);
+    if (!el || !wm || wm.min) return;
+    wm.min = true;
+    el.classList.add("magic-lamp");
+    setTimeout(() => {
+      if (wm.min) el.classList.add("hidden-win");
+    }, 260);
+    renderTaskbarTabs();
+  }
+
+  function restoreWindow(id) {
+    const el = $("#" + id);
+    const wm = windowsMeta.find((x) => x.id === id);
+    if (!el || !wm) return;
+    wm.open = true; wm.min = false;
+    el.classList.remove("hidden-win");
+    el.classList.add("magic-lamp");
+    el.style.zIndex = ++state.zTop;
+    requestAnimationFrame(() => {
+      requestAnimationFrame(() => el.classList.remove("magic-lamp"));
+    });
+    renderTaskbarTabs();
+  }
+
+  function closeWindow(id) {
+    const el = $("#" + id);
+    const wm = windowsMeta.find((x) => x.id === id);
+    if (!el || !wm) return;
+    wm.open = false; wm.min = false;
+    el.classList.add("hidden-win");
+    renderTaskbarTabs();
+  }
+
+  $$(".app-window").forEach((win) => {
+    const bar = win.querySelector(".win-bar");
+    let drag = false, sx = 0, sy = 0, ox = 0, oy = 0, vx = 0, prevX = 0;
+    win.addEventListener("pointerdown", () => { win.style.zIndex = ++state.zTop; });
+    bar.addEventListener("pointerdown", (e) => {
+      if (e.target.closest("button")) return;
+      drag = true;
+      sx = prevX = e.clientX; sy = e.clientY;
+      ox = win.offsetLeft; oy = win.offsetTop;
+      win.classList.add("wobble-drag");
+    });
+    window.addEventListener("pointermove", (e) => {
+      if (!drag) return;
+      vx = (e.clientX - prevX);
+      prevX = e.clientX;
+      const nx = Math.max(4, Math.min(window.innerWidth - win.offsetWidth - 4, ox + (e.clientX - sx)));
+      const ny = Math.max(4, Math.min(window.innerHeight - 90, oy + (e.clientY - sy)));
+      win.style.left = nx + "px";
+      win.style.top = ny + "px";
+      const skew = Math.max(-5, Math.min(5, -vx * 0.25));
+      win.style.transform = `skewX(${skew.toFixed(2)}deg) scale(1.01, 0.99)`;
+    });
+    window.addEventListener("pointerup", () => {
+      if (!drag) return;
+      drag = false;
+      win.classList.remove("wobble-drag");
+      win.style.transform = "skewX(0deg) scale(1)";
+    });
+  });
+
+  $$("[data-min]").forEach((b) => b.addEventListener("click", () => minimizeWindow(b.dataset.min)));
+  $$("[data-close]").forEach((b) => b.addEventListener("click", () => closeWindow(b.dataset.close)));
+  $$("[data-open]").forEach((b) => b.addEventListener("click", () => {
+    closePopups();
+    restoreWindow(b.dataset.open);
+  }));
+
+  /* 4. Popups & NeuroBar System Tray Controls */
+  function closePopups() { $$(".popup-menu").forEach((p) => p.classList.remove("open")); }
+  function togglePopup(id) {
+    const target = $("#" + id);
+    const wasOpen = target.classList.contains("open");
+    closePopups();
+    if (!wasOpen) target.classList.add("open");
+  }
+
+  $("#btn-start").addEventListener("click", (e) => { e.stopPropagation(); togglePopup("pop-start"); });
+  $("#btn-env").addEventListener("click", (e) => { e.stopPropagation(); togglePopup("pop-env"); });
+  $("#tray-arrow").addEventListener("click", (e) => { e.stopPropagation(); togglePopup("pop-tray"); });
+  document.addEventListener("click", (e) => {
+    if (!e.target.closest(".popup-menu")) closePopups();
+  });
+
+  $("#tray-vol").addEventListener("wheel", (e) => {
+    e.preventDefault();
+    state.muted = false;
+    state.volume = Math.max(0, Math.min(100, state.volume + (e.deltaY < 0 ? 5 : -5)));
+    $("#lbl-vol").textContent = state.volume + "%";
+    $("#tray-vol").firstChild.textContent = (state.volume === 0 ? "🔇 " : "🔊 ");
+  }, { passive: false });
+
+  $("#tray-vol").addEventListener("click", () => {
+    state.muted = !state.muted;
+    $("#tray-vol").firstChild.textContent = state.muted ? "🔇 " : "🔊 ";
+    $("#lbl-vol").textContent = state.muted ? "MUTE" : (state.volume + "%");
+  });
+
+  $("#tray-net").addEventListener("click", () => {
+    state.netOnline = !state.netOnline;
+    $("#tray-net").textContent = state.netOnline ? "🌐" : "⚠";
+    showToast(state.netOnline ? "Red Wi-Fi / Ethernet conectada" : "Modo avión / Sin conexión");
+  });
+
+  $("#tray-bell").addEventListener("click", () => showToast("🔔 Sin notificaciones pendientes — NeuroOS OK"));
+  $("#tray-clock").addEventListener("click", () => showToast("🕒 " + $("#w-clock-date").textContent));
+  $("#tray-cpu").addEventListener("click", () => {
+    $("#lbl-ram").textContent = "31%";
+    $("#nb-ram").textContent = "31%";
+    $("#bar-ram").style.width = "31%";
+    showToast("⚡ RAM optimizada (-148 MB liberados)");
+  });
+  $("#tray-boost").addEventListener("click", () => { closePopups(); $("#tray-cpu").click(); });
+
+  $$("[data-set-theme]").forEach((b) => b.addEventListener("click", () => { closePopups(); setTheme(b.dataset.setTheme); }));
+  $$("[data-set-tex]").forEach((b) => b.addEventListener("click", () => setTexture(b.dataset.setTex)));
+  $("#btn-edit-widgets").addEventListener("click", () => toggleEditMode());
+  $("#start-edit").addEventListener("click", () => { closePopups(); toggleEditMode(); });
+  $("#env-edit").addEventListener("click", () => { closePopups(); toggleEditMode(); });
+  const toggleWm = () => {
+    state.hideWm = !state.hideWm;
+    document.body.classList.toggle("hide-wm", state.hideWm);
+    showToast(state.hideWm ? "Marca Windows 11 oculta" : "Marca Windows 11 visible");
+  };
+  $("#btn-toggle-wm").addEventListener("click", toggleWm);
+  $("#env-wm").addEventListener("click", () => { closePopups(); toggleWm(); });
+
+  /* NeuroAMP Controls */
+  const eqHost = $("#amp-eq");
+  const eqBars = [];
+  for (let i = 0; i < 20; i++) {
+    const bar = document.createElement("div");
+    bar.className = "amp-bar";
+    bar.style.height = "8px";
+    eqHost.appendChild(bar);
+    eqBars.push(bar);
+  }
+  $("#amp-play").addEventListener("click", () => {
+    state.ampPlaying = !state.ampPlaying;
+    $("#amp-play").classList.toggle("active", state.ampPlaying);
+    showToast(state.ampPlaying ? "NeuroAMP reproduciendo" : "NeuroAMP en pausa");
+  });
+  $("#amp-next").addEventListener("click", () => {
+    state.ampTrackIdx = (state.ampTrackIdx + 1) % tracks.length;
+    $("#amp-track").textContent = tracks[state.ampTrackIdx];
+  });
+  $("#amp-radio").addEventListener("click", (e) => {
+    e.currentTarget.classList.toggle("active");
+    showToast("📡 Stream :7777/live.mp3 conmutado");
+  });
+
+  /* 5. 3D Cube + Skydome Starfield Vault */
+  const cubeOverlay = $("#cube-overlay");
+  const cubeScene = $("#cube-scene");
+
+  function updateCubeTransform() {
+    cubeScene.style.transform = `translateZ(${state.zoom}px) rotateX(${state.pitch}deg) rotateY(${state.yaw}deg)`;
+  }
+
+  function openCube() {
+    closePopups();
+    state.cubeOpen = true;
+    state.yaw = -(state.desktop * 90);
+    state.pitch = -10;
+    state.zoom = -40;
+    cubeOverlay.classList.add("active");
+    updateCubeTransform();
+  }
+
+  function closeCube(commitFace) {
+    if (!state.cubeOpen) return;
+    if (typeof commitFace === "number") {
+      state.desktop = ((commitFace % 4) + 4) % 4;
+    } else {
+      const snapped = Math.round(-state.yaw / 90);
+      state.desktop = ((snapped % 4) + 4) % 4;
+    }
+    state.cubeOpen = false;
+    cubeOverlay.classList.remove("active");
+    $("#lbl-desk").textContent = "E" + (state.desktop + 1) + "/4";
+    $("#pill-desk").textContent = (state.desktop + 1) + "/4";
+    showToast("Escritorio " + (state.desktop + 1) + " activo");
+  }
+
+  $("#btn-cube").addEventListener("click", openCube);
+  $("#btn-w-cube").addEventListener("click", openCube);
+  $("#btn-studio-cube").addEventListener("click", openCube);
+  $("#start-cube").addEventListener("click", openCube);
+
+  let cubeDrag = false, cubeMoved = false, cx0 = 0, cy0 = 0;
+  cubeScene.addEventListener("pointerdown", (e) => {
+    cubeDrag = true; cubeMoved = false; cx0 = e.clientX; cy0 = e.clientY;
+  });
+  window.addEventListener("pointermove", (e) => {
+    if (!state.cubeOpen || !cubeDrag) return;
+    const dx = e.clientX - cx0, dy = e.clientY - cy0;
+    if (Math.abs(dx) > 3 || Math.abs(dy) > 3) cubeMoved = true;
+    cx0 = e.clientX; cy0 = e.clientY;
+    state.yaw += dx * 0.42;
+    state.pitch = Math.max(-45, Math.min(35, state.pitch - dy * 0.35));
+    updateCubeTransform();
+  });
+  window.addEventListener("pointerup", () => { cubeDrag = false; });
+
+  $$(".cube-face").forEach((f) => {
+    f.addEventListener("click", () => {
+      if (!cubeMoved) closeCube(parseInt(f.dataset.face, 10));
+    });
+  });
+
+  window.addEventListener("wheel", (e) => {
+    if (e.ctrlKey) {
+      e.preventDefault();
+      if (!state.cubeOpen) openCube();
+      state.zoom = Math.max(-340, Math.min(180, state.zoom + (e.deltaY < 0 ? 38 : -38)));
+      updateCubeTransform();
+    } else if (state.cubeOpen) {
+      e.preventDefault();
+      state.yaw += (e.deltaY > 0 ? -90 : 90);
+      updateCubeTransform();
+    }
+  }, { passive: false });
+
+  window.addEventListener("keydown", (e) => {
+    if (!state.cubeOpen) return;
+    if (e.key === "Escape" || e.key === "Enter") closeCube();
+    if (e.key === "ArrowRight") { state.yaw -= 90; updateCubeTransform(); }
+    if (e.key === "ArrowLeft")  { state.yaw += 90; updateCubeTransform(); }
+  });
+
+  /* 6. Dual 60 FPS Canvas Starfields (Desktop + Skydome Vault) */
+  const bgCanvas = $("#bg-stars"), bgCtx = bgCanvas.getContext("2d");
+  const skyCanvas = $("#skydome-canvas"), skyCtx = skyCanvas.getContext("2d");
+  const stars = Array.from({ length: 140 }, () => ({
+    x: (Math.random() - 0.5) * 2,
+    y: (Math.random() - 0.5) * 2,
+    z: Math.random() * 0.9 + 0.1
+  }));
+
+  function resizeCanvases() {
+    bgCanvas.width = skyCanvas.width = window.innerWidth;
+    bgCanvas.height = skyCanvas.height = window.innerHeight;
+  }
+  window.addEventListener("resize", resizeCanvases);
+  resizeCanvases();
+
+  function frameLoop(ts) {
+    const w = bgCanvas.width, h = bgCanvas.height;
+    const ctx = state.cubeOpen ? skyCtx : bgCtx;
+    ctx.clearRect(0, 0, w, h);
+
+    if (state.cubeOpen) {
+      ctx.strokeStyle = "rgba(0, 240, 255, 0.14)";
+      ctx.lineWidth = 1;
+      for (let r = 120; r <= Math.max(w, h) * 0.65; r += 110) {
+        ctx.beginPath();
+        ctx.ellipse(w * 0.5, h * 0.5, r, r * 0.62, state.yaw * 0.004, 0, Math.PI * 2);
+        ctx.stroke();
+      }
+    }
+
+    for (let i = 0; i < stars.length; i++) {
+      const s = stars[i];
+      s.z -= state.cubeOpen ? 0.0045 : 0.0018;
+      if (s.z <= 0.05) {
+        s.x = (Math.random() - 0.5) * 2;
+        s.y = (Math.random() - 0.5) * 2;
+        s.z = 1.0;
+      }
+      const px = w * 0.5 + (s.x / s.z) * (w * 0.42);
+      const py = h * 0.5 + (s.y / s.z) * (h * 0.42);
+      if (px >= 0 && px < w && py >= 0 && py < h) {
+        const sz = (1.1 - s.z) * 2.4;
+        ctx.fillStyle = (i % 4 === 0) ? "rgba(0, 240, 255, 0.8)" : "rgba(255, 255, 255, 0.72)";
+        ctx.fillRect(px, py, sz, sz);
+      }
+    }
+
+    if (state.ampPlaying && Math.floor(ts / 85) % 2 === 0) {
+      for (let i = 0; i < eqBars.length; i++) {
+        eqBars[i].style.height = (6 + Math.floor(Math.random() * 26)) + "px";
+      }
+    }
+    requestAnimationFrame(frameLoop);
+  }
+
+  /* 7. Clock + Telemetry 1 Hz Update */
+  function updateClockAndSensors() {
+    const now = new Date();
+    const pad = (n) => String(n).padStart(2, "0");
+    const hms = `${pad(now.getHours())}:${pad(now.getMinutes())}:${pad(now.getSeconds())}`;
+    const dmy = `${pad(now.getDate())}/${pad(now.getMonth() + 1)}/${now.getFullYear()}`;
+    $("#w-clock-time").textContent = hms;
+    $("#w-clock-date").textContent = dmy;
+    $("#tray-clock").textContent = `${hms}  ${pad(now.getDate())}/${pad(now.getMonth() + 1)}`;
+
+    const cpu = 8 + Math.floor(Math.random() * 14);
+    const ram = 39 + Math.floor(Math.random() * 6);
+    $("#lbl-cpu").textContent = cpu + "%";
+    $("#nb-cpu").textContent = cpu + "%";
+    $("#bar-cpu").style.width = cpu + "%";
+    $("#lbl-ram").textContent = ram + "%";
+    $("#nb-ram").textContent = ram + "%";
+    $("#bar-ram").style.width = ram + "%";
+  }
+
+  function applyLang() {
+    const en = (state.lang === "en");
+    $("#btn-start").textContent = en ? "⚡ START" : "⚡ INICIO";
+    $("#btn-env").textContent = en ? "☰ MENU" : "☰ ENTORNO";
+    $("#tray-lang").textContent = en ? "🌐 EN" : "🌐 ES";
+    $("#btn-edit-widgets").textContent = state.editMode
+      ? (en ? "🔒 Lock Widgets" : "🔒 Fijar Widgets")
+      : (en ? "🔓 Move Widgets" : "🔓 Mover Widgets");
+    $("#btn-reset-widgets").textContent = en ? "↺ Reset Layout" : "↺ Reset Posiciones";
+    $("#btn-studio-cube").textContent = en ? "🧊 3D Cube + Skydome" : "🧊 Cubo 3D + Bóveda";
+    $("#btn-toggle-wm").textContent = en ? "🚫 Win11 Watermark" : "🚫 Marca Win11";
+    $(".demo-pill").innerHTML = en
+      ? `<strong>NeuroMeter Live Demo</strong> — Desktop <span id="pill-desk">${state.desktop + 1}/4</span> · Use <strong>Ctrl + Wheel</strong> for 3D Cube · Drag widgets/windows · Try <strong>Theme Studio</strong>`
+      : `<strong>NeuroMeter Live Demo</strong> — Escritorio <span id="pill-desk">${state.desktop + 1}/4</span> · Usa <strong>Ctrl + Rueda</strong> para Cubo 3D · Arrastra widgets/ventanas · Prueba <strong>Theme Studio</strong>`;
+    $(".cube-hud").innerHTML = en
+      ? `🧊 <strong>3D CUBE + SKYDOME</strong> — <strong>Ctrl+Wheel</strong>: Zoom · <strong>Wheel</strong>: Spin Face · <strong>Drag</strong>: Rotate 3D · <strong>Click / Enter / Esc</strong>: Return`
+      : `🧊 <strong>MODO CUBO 3D + BÓVEDA CELESTE</strong> — <strong>Ctrl+Rueda</strong>: Zoom · <strong>Rueda</strong>: Girar Cara · <strong>Arrastrar</strong>: Rotar 3D · <strong>Clic / Enter / Esc</strong>: Volver`;
+  }
+
+  $("#tray-lang").addEventListener("click", () => {
+    state.lang = (state.lang === "en") ? "es" : "en";
+    applyLang();
+    showToast(state.lang === "en" ? "Language: English" : "Idioma: Español");
+  });
+
+  loadWidgetPositions();
+  applyLang();
+  renderTaskbarTabs();
+  updateClockAndSensors();
+  setInterval(updateClockAndSensors, 1000);
+  requestAnimationFrame(frameLoop);
+})();
+</script>
+</body>
+</html>
+

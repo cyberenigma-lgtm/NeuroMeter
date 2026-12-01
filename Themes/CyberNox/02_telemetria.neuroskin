@@ -1,0 +1,17 @@
+Title=NOX // TELEMETRÍA NÚCLEO
+Type=SYSTEM
+Style=CYBER
+FontName=Consolas
+DiskDrive=C:\
+PosX=1581
+PosY=186
+Width=340
+Height=188
+CornerRadius=14
+BgColor=DC080D16
+BorderColor=FFFF007F
+AccentColor=FF00F0FF
+SecondaryColor=FFFF007F
+TextColor=FFEFFBFF
+MutedColor=FF7090AC
+

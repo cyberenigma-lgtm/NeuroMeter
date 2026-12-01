@@ -1,0 +1,15 @@
+# NeuroBar AppBar Nativa (36px anclada en ABE_BOTTOM via SHAppBarMessage)
+Title=NEUROBAR
+Type=NEUROBAR
+Style=CYBER
+FontName=Consolas
+Height=36
+CornerRadius=0
+BgColor=F2060A14
+BorderColor=FF00F0FF
+AccentColor=FF00F0FF
+ActiveWindowColor=FFFF007F
+SecondaryColor=FFFF007F
+TextColor=FFEFFBFF
+MutedColor=FF6C8AA6
+

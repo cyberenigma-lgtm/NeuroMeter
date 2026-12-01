@@ -1,0 +1,14 @@
+Title=NEUROBAR JARVIS
+Type=NEUROBAR
+Style=GLASS
+FontName=Consolas
+Height=36
+CornerRadius=0
+BgColor=EE04101E
+BorderColor=FF00D4FF
+AccentColor=FF00D4FF
+ActiveWindowColor=FFFF9E00
+SecondaryColor=FFFF9E00
+TextColor=FFE8FAFF
+MutedColor=FF6EA8C8
+

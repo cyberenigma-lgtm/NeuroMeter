@@ -1,0 +1,43 @@
+// Ejemplo minimo de referencia en UPL+ (Universal Polyglot Layer)
+// Compilar a C99 nativo y ejecutable Win32 con:
+//   uplc.exe --emit-c examples\upl_widget_minimal.upl < NUL
+//   gcc -O2 -mwindows -std=c99 examples\upl_widget_minimal.upl.c "%UPL_HOME%/compiler/runtime/upl_comp3.c" -o widget_demo.exe -lgdi32 -luser32
+
+modulo upl_widget_minimal;
+
+incrustar "c" {
+#include <windows.h>
+#include <stdint.h>
+
+static void render_surface_demo(void) {
+    HDC hdcScr = GetDC(NULL);
+    BITMAPINFO bmi = {0};
+    bmi.bmiHeader.biSize = sizeof(BITMAPINFOHEADER);
+    bmi.bmiHeader.biWidth = 280;
+    bmi.bmiHeader.biHeight = -80;
+    bmi.bmiHeader.biPlanes = 1;
+    bmi.bmiHeader.biBitCount = 32;
+    bmi.bmiHeader.biCompression = BI_RGB;
+
+    uint32_t *px = NULL;
+    HBITMAP hBmp = CreateDIBSection(hdcScr, &bmi, DIB_RGB_COLORS, (void**)&px, NULL, 0);
+    if (hBmp && px) {
+        for (int y = 0; y < 80; y++) {
+            for (int x = 0; x < 280; x++) {
+                uint32_t border = (x < 2 || y < 2 || x > 277 || y > 77);
+                px[y * 280 + x] = border ? 0xFF00F0FFu : 0xE6080D16u;
+            }
+        }
+        DeleteObject(hBmp);
+    }
+    if (hdcScr) ReleaseDC(NULL, hdcScr);
+}
+}
+
+pub funcion main() -> i32 {
+    incrustar "c" {
+        render_surface_demo();
+    }
+    retornar 0;
+}
+

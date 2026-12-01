@@ -1,0 +1,16 @@
+Title=NOX // CHRONO UNIT
+Type=CLOCK
+Style=CYBER
+FontName=Consolas
+PosX=1581
+PosY=35
+Width=340
+Height=126
+CornerRadius=14
+BgColor=DC080D16
+BorderColor=FF00F0FF
+AccentColor=FF00F0FF
+SecondaryColor=FFFF007F
+TextColor=FFEFFBFF
+MutedColor=FF7090AC
+

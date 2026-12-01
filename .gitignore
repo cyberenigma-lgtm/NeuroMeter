@@ -1,0 +1,12 @@
+bin/*.exe
+bin/*.dll
+src/*.upl.c
+pip_profile/
+desktop_backup.ini
+neurometer.ini
+diag_*.txt
+Themes/**/*.off
+Themes/*_Custom*/
+*.o
+*.obj
+
